@@ -40,14 +40,14 @@ ingress:
       secretName: grabpic-prod-tls
 containers:
   - name: web
-    image: 103.116.245.77:30091/devtron/grabpic-web:casdoor-1
+    image: harbor.buildingblock.top/devtron/grabpic-web:casdoor-1
     env:
       - name: AWS_BUCKET_NAME
         valueFrom:
-          secretKeyRef: {name: grabpic-storage, key: AWS_BUCKET_NAME}
+          secretKeyRef: {name: grabpic-storage-5, key: AWS_BUCKET_NAME}
       - name: AWS_REGION
         valueFrom:
-          secretKeyRef: {name: grabpic-storage, key: AWS_REGION}
+          secretKeyRef: {name: grabpic-storage-5, key: AWS_REGION}
       - name: IMAGE_PROXY_ALLOWED_HOSTS
         value: "$(AWS_BUCKET_NAME).s3.oss-$(AWS_REGION).aliyuncs.com"
     readinessProbe:
@@ -56,16 +56,16 @@ containers:
       requests: {cpu: 100m, memory: 192Mi}
       limits: {cpu: "1", memory: 512Mi}
   - name: search
-    image: 103.116.245.77:30091/devtron/grabpic-face:oss-1
+    image: harbor.buildingblock.top/devtron/grabpic-face:oss-1
     command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "5000"]
     envFrom:
-      - secretRef: {name: grabpic-db}
+      - secretRef: {name: grabpic-db-5}
     env:
       - name: ALLOWED_ORIGINS
         value: https://grabpic.buildingblock.top
       - name: TURNSTILE_SECRET
         valueFrom:
-          secretKeyRef: {name: grabpic-turnstile, key: TURNSTILE_SECRET, optional: true}
+          secretKeyRef: {name: grabpic-turnstile-5, key: TURNSTILE_SECRET, optional: true}
       - name: TURNSTILE_ALLOWED_HOSTNAMES
         value: grabpic.buildingblock.top
     readinessProbe:
@@ -74,11 +74,11 @@ containers:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}
   - name: worker
-    image: 103.116.245.77:30091/devtron/grabpic-face:oss-1
+    image: harbor.buildingblock.top/devtron/grabpic-face:oss-1
     envFrom:
-      - secretRef: {name: grabpic-db}
-      - secretRef: {name: grabpic-storage}
-      - secretRef: {name: grabpic-smq}
+      - secretRef: {name: grabpic-db-5}
+      - secretRef: {name: grabpic-storage-5}
+      - secretRef: {name: grabpic-smq-5}
     resources:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}
@@ -88,18 +88,18 @@ EnvVariables:
   - name: TURNSTILE_ALLOWED_HOSTNAMES
     value: grabpic.buildingblock.top
 EnvVariablesFromSecretKeys:
-  - {name: DB_HOST, secretName: grabpic-db, keyName: DB_HOST}
-  - {name: DB_PORT, secretName: grabpic-db, keyName: DB_PORT}
-  - {name: DB_NAME, secretName: grabpic-db, keyName: DB_NAME}
-  - {name: DB_USERNAME, secretName: grabpic-db, keyName: DB_USER}
-  - {name: DB_PASSWORD, secretName: grabpic-db, keyName: DB_PASSWORD}
-  - {name: OSS_ENDPOINT, secretName: grabpic-storage, keyName: OSS_ENDPOINT}
-  - {name: AWS_BUCKET_NAME, secretName: grabpic-storage, keyName: AWS_BUCKET_NAME}
-  - {name: AWS_ACCESS_KEY_ID, secretName: grabpic-storage, keyName: AWS_ACCESS_KEY_ID}
-  - {name: AWS_SECRET_ACCESS_KEY, secretName: grabpic-storage, keyName: AWS_SECRET_ACCESS_KEY}
-  - {name: AWS_REGION, secretName: grabpic-storage, keyName: AWS_REGION}
-  - {name: SMQ_ENDPOINT, secretName: grabpic-smq, keyName: SMQ_ENDPOINT}
-  - {name: SMQ_QUEUE_NAME, secretName: grabpic-smq, keyName: SMQ_QUEUE_NAME}
-  - {name: SMQ_ACCESS_KEY_ID, secretName: grabpic-smq, keyName: SMQ_ACCESS_KEY_ID}
-  - {name: SMQ_ACCESS_KEY_SECRET, secretName: grabpic-smq, keyName: SMQ_ACCESS_KEY_SECRET}
-  - {name: REDIS_URL, secretName: grabpic-redis, keyName: REDIS_URL}
+  - {name: DB_HOST, secretName: grabpic-db-5, keyName: DB_HOST}
+  - {name: DB_PORT, secretName: grabpic-db-5, keyName: DB_PORT}
+  - {name: DB_NAME, secretName: grabpic-db-5, keyName: DB_NAME}
+  - {name: DB_USERNAME, secretName: grabpic-db-5, keyName: DB_USER}
+  - {name: DB_PASSWORD, secretName: grabpic-db-5, keyName: DB_PASSWORD}
+  - {name: OSS_ENDPOINT, secretName: grabpic-storage-5, keyName: OSS_ENDPOINT}
+  - {name: AWS_BUCKET_NAME, secretName: grabpic-storage-5, keyName: AWS_BUCKET_NAME}
+  - {name: AWS_ACCESS_KEY_ID, secretName: grabpic-storage-5, keyName: AWS_ACCESS_KEY_ID}
+  - {name: AWS_SECRET_ACCESS_KEY, secretName: grabpic-storage-5, keyName: AWS_SECRET_ACCESS_KEY}
+  - {name: AWS_REGION, secretName: grabpic-storage-5, keyName: AWS_REGION}
+  - {name: SMQ_ENDPOINT, secretName: grabpic-smq-5, keyName: SMQ_ENDPOINT}
+  - {name: SMQ_QUEUE_NAME, secretName: grabpic-smq-5, keyName: SMQ_QUEUE_NAME}
+  - {name: SMQ_ACCESS_KEY_ID, secretName: grabpic-smq-5, keyName: SMQ_ACCESS_KEY_ID}
+  - {name: SMQ_ACCESS_KEY_SECRET, secretName: grabpic-smq-5, keyName: SMQ_ACCESS_KEY_SECRET}
+  - {name: REDIS_URL, secretName: grabpic-redis-5, keyName: REDIS_URL}

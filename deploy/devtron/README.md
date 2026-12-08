@@ -7,16 +7,14 @@
 生产节点为 linux/amd64。API 沿用 Devtron 的 api/Dockerfile 和 api 构建上下文。另两个镜像从同一份源码构建，在仓库根目录运行以下命令。执行前登录可写入 devtron 项目的 Harbor 账号。以下命令会发布镜像。
 
 ```sh
-registry=103.116.245.77:30091/devtron
-docker buildx build --platform linux/amd64 --push -t "$registry/grabpic-web:casdoor-1" grab-pic-web
-docker buildx build --platform linux/amd64 --push -t "$registry/grabpic-face:oss-1" ai-face-worker
+docker buildx bake -f deploy/devtron/docker-bake.hcl --push
 ```
 
 后续版本使用新标签并同步更新模板。API 的 prod 流水线启用了自动部署，先准备两个附属镜像和全部必填 Secret，再将对应 API 版本交给流水线。
 
 ## 生产依赖
 
-在 prod 中创建下列名称完全一致的 Kubernetes Secret。若在 Devtron 创建，检查实际 Secret 名是否带应用后缀。凭据只填在目标环境的 Secret 中。
+下表为 Devtron 中的配置名称。对 grabpic（应用 ID 5），Chart 会给托管 Secret 的 Kubernetes 资源名加上 `-5`。例如配置 `grabpic-db` 对应 Pod 引用的 `grabpic-db-5`。凭据只填在目标环境的 Secret 中。
 
 | Secret | 键 |
 |---|---|
