@@ -1,7 +1,7 @@
 # Build stage
 FROM maven:3.9.6-eclipse-temurin-21 AS build
 COPY . .
-RUN mvn clean package -DskipTests
+RUN mvn -B -s .mvn/docker-settings.xml clean package -DskipTests
 
 # Run stage
 FROM eclipse-temurin:21-jre
