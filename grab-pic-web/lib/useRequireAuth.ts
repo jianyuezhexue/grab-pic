@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { watchUser } from "@/lib/auth";
 
 export function useRequireAuth() {
 	const router = useRouter();
@@ -11,10 +11,8 @@ export function useRequireAuth() {
 	const [isAuthenticated, setIsAuthenticated] = useState(false);
 
 	useEffect(() => {
-		const check = async () => {
-			const {
-				data: { session },
-			} = await supabase.auth.getSession();
+		return watchUser(session => {
+			setIsAuthenticated(!!session);
 
 			if (!session) {
 				const redirectUrl =
@@ -22,36 +20,10 @@ export function useRequireAuth() {
 						? `/login?redirect=${encodeURIComponent(pathname)}`
 						: "/login";
 				router.replace(redirectUrl);
-			} else {
-				setIsAuthenticated(true);
 			}
 			setIsLoading(false);
-		};
-		check();
+		});
 	}, [router, pathname]);
-
-	return { isLoading, isAuthenticated };
-}
-
-export function useRedirectIfAuth() {
-	const router = useRouter();
-	const [isLoading, setIsLoading] = useState(true);
-	const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-	useEffect(() => {
-		const check = async () => {
-			const {
-				data: { session },
-			} = await supabase.auth.getSession();
-
-			if (session) {
-				setIsAuthenticated(true);
-				router.replace("/dashboard");
-			}
-			setIsLoading(false);
-		};
-		check();
-	}, [router]);
 
 	return { isLoading, isAuthenticated };
 }

@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-	title: "Sign Up",
+	title: "注册",
 	description:
-		"Create a free GrabPic account to start sharing event photos. Sign up with email, Google, or GitHub.",
+		"免费注册 GrabPic，开始分享活动照片。支持邮箱、谷歌和 GitHub 注册。",
 	openGraph: {
-		title: "Sign Up | GrabPic",
+		title: "注册 · GrabPic",
 		description:
-			"Create a free GrabPic account to start sharing event photos.",
+			"免费注册 GrabPic，开始分享活动照片。",
 	},
 	alternates: {
 		canonical: "/signup",

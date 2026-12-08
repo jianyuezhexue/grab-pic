@@ -5,4 +5,6 @@ import lombok.Data;
 @Data
 public class AlbumCreateRequest {
     private String title;
+    private String organization;
+    private String event;
 }

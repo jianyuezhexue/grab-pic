@@ -1,7 +1,11 @@
 import os
 import json
 import signal
+import time
+from mns.account import Account
+from mns.mns_exception import MNSServerException, MNSClientException
 import boto3
+from botocore.config import Config
 from PIL import Image
 from psycopg2 import pool
 from deepface import DeepFace
@@ -33,17 +37,14 @@ def _validate_image_dimensions(path: str) -> bool:
 
 load_dotenv()
 
-sqs = boto3.client(
-    'sqs',
-    region_name=os.getenv("AWS_REGION"),
-)
-
+oss_endpoint = os.getenv("OSS_ENDPOINT") or None
 s3 = boto3.client(
     's3',
     region_name=os.getenv("AWS_REGION"),
+    endpoint_url=oss_endpoint,
+    config=Config(signature_version="s3", s3={"addressing_style": "virtual"}) if oss_endpoint else None,
 )
 
-QUEUE_URL = os.getenv("SQS_QUEUE_URL")
 BUCKET_NAME = os.getenv("AWS_BUCKET_NAME")
 
 db_pool = pool.SimpleConnectionPool(
@@ -57,8 +58,8 @@ db_pool = pool.SimpleConnectionPool(
 )
 print("[+] Database connection pool initialized (1-2 connections)")
 
-def process_message(message):
-    body = json.loads(message['Body'])
+def process_message(message_body):
+    body = json.loads(message_body)
     photo_id = body['photoId']
     storage_url = body['storageUrl']
     
@@ -67,9 +68,9 @@ def process_message(message):
     conn = db_pool.getconn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT id FROM photos WHERE id = %s", (photo_id,))
+        cur.execute("SELECT id FROM photos WHERE id = %s AND NOT processed", (photo_id,))
         if cur.fetchone() is None:
-            print(f"    -> Skipping: Photo {photo_id} no longer exists in database.")
+            print(f"    -> Skipping: Photo {photo_id} is missing or already processed.")
             cur.close()
             return
         cur.close()
@@ -106,19 +107,21 @@ def process_message(message):
         except DeepFaceTimeout:
             print(f"    -> DeepFace TIMED OUT after {DEEPFACE_TIMEOUT_SECS}s — skipping photo")
             faces = []
-        except Exception as e:
-            print(f"    -> DeepFace Error: {e}")
-            faces = []
         finally:
             signal.alarm(0)
             
-        valid_faces = [f for f in faces if f.get('facial_area', {}).get('w', 0) > 0]
+        valid_faces = [f for f in faces if f.get('face_confidence', 0) > 0]
         print(f"    -> Found {len(valid_faces)} faces")
         
         conn = db_pool.getconn()
         cur = conn.cursor()
         
         try:
+            # SMQ can redeliver while another worker is processing the same photo.
+            cur.execute("UPDATE photos SET processed = True WHERE id = %s AND NOT processed", (photo_id,))
+            if cur.rowcount == 0:
+                conn.commit()
+                return
             for face in valid_faces:
                 embedding_str = f"[{','.join(map(str, face['embedding']))}]"
                 box_area_json = json.dumps(face['facial_area'])
@@ -128,7 +131,6 @@ def process_message(message):
                     (photo_id, embedding_str, box_area_json)
                 )
                 
-            cur.execute("UPDATE photos SET processed = True WHERE id = %s", (photo_id,))
             conn.commit()
             print("    -> Saved to Database")
             
@@ -144,26 +146,26 @@ def process_message(message):
             os.remove(local_path)
 
 def main():
-    print("Starting GrabPic AI Worker... Listening for SQS messages.")
+    account = Account(os.environ["SMQ_ENDPOINT"], os.environ["SMQ_ACCESS_KEY_ID"],
+                      os.environ["SMQ_ACCESS_KEY_SECRET"])
+    queue = account.get_queue(os.environ["SMQ_QUEUE_NAME"])
+    queue.set_encoding(True)
+    print("Starting GrabPic AI Worker... Listening for SMQ messages.")
     while True:
-        response = sqs.receive_message(
-            QueueUrl=QUEUE_URL,
-            MaxNumberOfMessages=1,
-            WaitTimeSeconds=20 
-        )
-        
-        if 'Messages' in response:
-            for msg in response['Messages']:
-                try:
-                    process_message(msg)
-                    
-                    sqs.delete_message(
-                        QueueUrl=QUEUE_URL,
-                        ReceiptHandle=msg['ReceiptHandle']
-                    )
-                    print("    -> Ticket removed from Queue")
-                except Exception as e:
-                    print(f"Failed to process message entirely: {e}")
+        try:
+            message = queue.receive_message(wait_seconds=20)
+        except (MNSServerException, MNSClientException) as error:
+            if error.type != "MessageNotExist":
+                print(f"SMQ receive failed: {error.type}", flush=True)
+                time.sleep(5)
+            continue
+
+        try:
+            process_message(message.message_body)
+            queue.delete_message(message.receipt_handle)
+        except Exception as error:
+            print(f"SMQ job {message.message_id} failed: {error}", flush=True)
+
 
 if __name__ == "__main__":
     main()

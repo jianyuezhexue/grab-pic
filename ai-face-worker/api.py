@@ -50,7 +50,7 @@ FACE_SEARCH_MATCH_THRESHOLD = max(
         1.0,
         _env_float(
             "FACE_SEARCH_MATCH_THRESHOLD",
-            0.90 if FACE_SEARCH_HIGH_RECALL else 0.70,
+            0.90 if FACE_SEARCH_HIGH_RECALL else 0.55,
         ),
     ),
 )
@@ -194,7 +194,12 @@ def _is_human(turnstile_token: str | None, remote_ip: str | None = None) -> bool
 
 @app.post("/search")
 @limiter.limit("5/minute")
-async def search_faces(request: Request, album_id: str = Form(...), file: UploadFile = File(...)):
+async def search_faces(
+    request: Request,
+    album_id: str = Form(...),
+    file: UploadFile = File(...),
+    match_threshold: float | None = Form(None, ge=0.35, le=0.65),
+):
     if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', album_id, re.I):
         return JSONResponse(content={"error": "Invalid album."}, status_code=400)
 
@@ -265,7 +270,7 @@ async def search_faces(request: Request, album_id: str = Form(...), file: Upload
         finally:
             signal.alarm(0)
 
-        candidate_faces = [f for f in faces if f.get("embedding")]
+        candidate_faces = [f for f in faces if f.get("embedding") and f.get("face_confidence", 0) > 0]
         if not candidate_faces:
             return JSONResponse(content={"error": "No face detected in selfie. Please try again."}, status_code=400)
 
@@ -283,6 +288,8 @@ async def search_faces(request: Request, album_id: str = Form(...), file: Upload
                 FROM photo_embeddings pe
                 JOIN photos p ON p.id = pe.photo_id
                 WHERE p.album_id = %s
+                  -- Older workers indexed the whole image when RetinaFace found no face.
+                  AND NOT COALESCE(pe.box_area @> '{"x":0,"y":0,"left_eye":null,"right_eye":null}'::jsonb, false)
                 GROUP BY p.id
                 HAVING MIN(pe.embedding <=> %s) <= %s
                 ORDER BY best_distance ASC
@@ -296,7 +303,7 @@ async def search_faces(request: Request, album_id: str = Form(...), file: Upload
                         embedding_str,
                         album_id,
                         embedding_str,
-                        FACE_SEARCH_MATCH_THRESHOLD,
+                        FACE_SEARCH_MATCH_THRESHOLD if match_threshold is None else match_threshold,
                     ),
                 )
                 for photo_id, best_distance in cur.fetchall():

@@ -14,40 +14,40 @@ const geistMono = Geist_Mono({
 	subsets: ["latin"],
 });
 
-const SITE_URL = "https://grab-pic.vercel.app";
+const SITE_URL = "https://grabpic.buildingblock.top";
 
 export const metadata: Metadata = {
 	metadataBase: new URL(SITE_URL),
 	title: {
-		default: "GrabPic: Event Photo Sharing with Face Search",
+		default: "GrabPic · 活动相册与人脸搜图",
 		template: "%s | GrabPic",
 	},
 	description:
-		"Upload the photos from your event and share one link. Guests take a selfie and get back the photos they appear in. Photos are protected by default, or public if you want everyone to see them.",
+		"上传活动照片，分享相册链接。访客通过自拍即可找到自己的照片。照片默认受保护，也可设为公开。",
 	keywords: [
-		"event photos",
-		"photo sharing app",
-		"wedding photo sharing",
-		"find my photos",
-		"selfie photo finder",
-		"face recognition",
-		"event photography",
+		"活动照片",
+		"照片分享",
+		"婚礼相册",
+		"查找我的照片",
+		"自拍搜图",
+		"人脸识别",
+		"活动摄影",
 		"GrabPic",
 	],
 	openGraph: {
-		title: "GrabPic: Event Photo Sharing with Face Search",
+		title: "GrabPic · 活动相册与人脸搜图",
 		description:
-			"Upload the photos from your event, share one link, and each guest finds the photos they appear in with a selfie.",
+			"分享活动相册链接，让每位访客通过自拍找到自己的照片。",
 		type: "website",
 		siteName: "GrabPic",
 		url: SITE_URL,
-		locale: "en_US",
+		locale: "zh_CN",
 	},
 	twitter: {
 		card: "summary_large_image",
-		title: "GrabPic: Event Photo Sharing with Face Search",
+		title: "GrabPic · 活动相册与人脸搜图",
 		description:
-			"Upload the photos from your event, share one link, and each guest finds the photos they appear in with a selfie.",
+			"分享活动相册链接，让每位访客通过自拍找到自己的照片。",
 		creator: "@grabpic",
 	},
 	robots: {
@@ -73,7 +73,7 @@ export default function RootLayout({
 	children: React.ReactNode;
 }>) {
 	return (
-		<html lang="en" suppressHydrationWarning>
+		<html lang="zh-CN" suppressHydrationWarning>
 			<head>
 				<script
 					dangerouslySetInnerHTML={{
@@ -87,9 +87,9 @@ export default function RootLayout({
 							"@context": "https://schema.org",
 							"@type": "WebApplication",
 							name: "GrabPic",
-							url: "https://grab-pic.vercel.app",
+							url: "https://grabpic.buildingblock.top",
 							description:
-								"Event photo sharing with face search. Upload the photos, share one link, and each guest finds their own with a selfie. Photos can be switched between public and protected at any time.",
+								"使用人脸搜索分享活动照片。上传照片并分享链接，访客凭自拍即可找到自己的照片。照片可随时切换公开或受保护状态。",
 							applicationCategory: "PhotographyApplication",
 							operatingSystem: "Web",
 							offers: {
@@ -98,20 +98,21 @@ export default function RootLayout({
 								priceCurrency: "USD",
 							},
 							featureList: [
-								"Photo matching by facial recognition",
-								"Selfie-based photo search",
-								"Bulk ZIP photo downloads",
-								"Public and protected photo privacy modes",
-								"Re-queues photos for scanning when switched to protected",
-								"Selfie camera in the browser",
-								"QR code album sharing",
-								"No guest account required",
+								"人脸匹配",
+								"自拍搜图",
+								"照片打包下载",
+								"公开与受保护照片",
+								"切换为受保护后自动安排扫描",
+								"浏览器自拍",
+								"二维码分享相册",
+								"访客免注册",
 							],
 						}),
 					}}
 				/>
 			</head>
 			<body
+				suppressHydrationWarning
 				className={`${geistSans.variable} ${geistMono.variable} antialiased`}
 			>
 				<Navbar />

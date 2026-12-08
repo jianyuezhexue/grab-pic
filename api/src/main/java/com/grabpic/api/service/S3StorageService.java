@@ -13,6 +13,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 import software.amazon.awssdk.services.cloudfront.CloudFrontUtilities;
 import software.amazon.awssdk.services.cloudfront.model.CannedSignerRequest;
 
+import java.net.URI;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -40,6 +41,8 @@ public class S3StorageService {
 
     public S3StorageService(@Value("${aws.s3.region}") String region,
                             @Value("${aws.s3.bucket-name}") String bucketName,
+                            @Value("${aws.s3.endpoint:}") String endpoint,
+                            @Value("${OSS_ENDPOINT:}") String ossEndpoint,
                             @Value("${cors.allowed-origins}") String allowedOrigins,
                             @Value("${aws.cloudfront.domain:}") String cloudfrontDomain,
                             @Value("${aws.cloudfront.key-pair-id:}") String cloudfrontKeyPairId,
@@ -62,13 +65,20 @@ public class S3StorageService {
             log.info("CloudFront not configured — falling back to direct S3 pre-signed URLs");
         }
 
-        this.presigner = S3Presigner.builder()
-                .region(Region.of(region))
-                .build();
-
-        this.s3Client = S3Client.builder()
-                .region(Region.of(region))
-                .build();
+        var signer = S3Presigner.builder().region(Region.of(region));
+        var client = S3Client.builder().region(Region.of(region));
+        boolean useOss = !ossEndpoint.isBlank();
+        if (useOss || !endpoint.isBlank()) {
+            URI uri = URI.create(useOss ? ossEndpoint : endpoint);
+            var config = software.amazon.awssdk.services.s3.S3Configuration.builder()
+                    .pathStyleAccessEnabled(!useOss)
+                    .chunkedEncodingEnabled(!useOss)
+                    .build();
+            signer.endpointOverride(uri).serviceConfiguration(config);
+            client.endpointOverride(uri).serviceConfiguration(config);
+        }
+        this.presigner = signer.build();
+        this.s3Client = client.build();
     }
 
     private static PrivateKey parsePemPrivateKey(String pem) {

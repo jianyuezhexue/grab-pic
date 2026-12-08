@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Dialog } from "radix-ui";
 import { useRouter } from "next/navigation";
+import Toast from "tdesign-mobile-react/es/toast";
+import "tdesign-mobile-react/es/toast/style/index.css";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { useRequireAuth } from "@/lib/useRequireAuth";
@@ -18,6 +22,76 @@ interface Album {
 	id: string;
 	title: string;
 	createdAt: string;
+	organization: string | null;
+	event: string | null;
+}
+
+function EditAlbumDialog({ album, disabled, onSaved }: {
+	album: Album;
+	disabled: boolean;
+	onSaved: () => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [saving, setSaving] = useState(false);
+
+	async function save(e: React.FormEvent<HTMLFormElement>) {
+		e.preventDefault();
+		if (saving) return;
+		const data = new FormData(e.currentTarget);
+		const title = String(data.get("title") ?? "").trim();
+		if (!title) {
+			Toast.error("请填写相册名称。");
+			return;
+		}
+
+		setSaving(true);
+		try {
+			const res = await apiFetch(`/api/albums/${album.id}`, {
+				method: "PUT",
+				body: JSON.stringify({ title, organization: data.get("organization"), event: data.get("event") }),
+			});
+			if (!res.ok) throw new Error();
+			setOpen(false);
+			onSaved();
+		} catch {
+			Toast.error("保存相册失败，请重试。");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Dialog.Root open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
+			<Dialog.Trigger asChild>
+				<Button variant="outline" disabled={disabled} onClick={(e) => e.stopPropagation()}>编辑相册</Button>
+			</Dialog.Trigger>
+			<Dialog.Portal>
+				<Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" onClick={(e) => e.stopPropagation()} />
+				<Dialog.Content aria-describedby={undefined} onClick={(e) => e.stopPropagation()}
+					className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-background p-6 text-foreground">
+					<Dialog.Title className="mb-5 text-xl font-bold">编辑相册</Dialog.Title>
+					<form onSubmit={save} className="space-y-4">
+						<label className="block space-y-1 text-sm font-medium">
+							<span>相册名称</span>
+							<Input name="title" defaultValue={album.title} maxLength={255} disabled={saving} />
+						</label>
+						<label className="block space-y-1 text-sm font-medium">
+							<span>组织（选填）</span>
+							<Input name="organization" defaultValue={album.organization ?? ""} maxLength={255} disabled={saving} />
+						</label>
+						<label className="block space-y-1 text-sm font-medium">
+							<span>活动（选填）</span>
+							<Input name="event" defaultValue={album.event ?? ""} maxLength={255} disabled={saving} />
+						</label>
+						<div className="flex justify-end gap-2 pt-2">
+							<Dialog.Close asChild><Button type="button" variant="outline" disabled={saving}>取消</Button></Dialog.Close>
+							<Button type="submit" disabled={saving}>{saving ? "正在保存…" : "保存修改"}</Button>
+						</div>
+					</form>
+				</Dialog.Content>
+			</Dialog.Portal>
+		</Dialog.Root>
+	);
 }
 
 export default function DashboardPage() {
@@ -27,28 +101,47 @@ export default function DashboardPage() {
 	const [isLoading, setIsLoading] = useState(true);
 	const [isCreating, setIsCreating] = useState(false);
 	const [newAlbumTitle, setNewAlbumTitle] = useState("");
+	const [organization, setOrganization] = useState("");
+	const [event, setEvent] = useState("");
+
+	const [filterOrganization, setFilterOrganization] = useState("");
+	const [filterEvent, setFilterEvent] = useState("");
+	const [filters, setFilters] = useState({ organization: "", event: "" });
+	const [loadFailed, setLoadFailed] = useState(false);
 
 	useEffect(() => {
-		fetchAlbums();
-	}, []);
-
-	const fetchAlbums = async () => {
-		try {
-			const res = await apiFetch("/api/albums");
-			if (res.ok) {
-				const data = await res.json();
-				setAlbums(data);
+		if (!isAuthenticated) return;
+		const controller = new AbortController();
+		async function fetchAlbums() {
+			setIsLoading(true);
+			setLoadFailed(false);
+			try {
+				const params = new URLSearchParams();
+				if (filters.organization) params.set("organization", filters.organization);
+				if (filters.event) params.set("event", filters.event);
+				const res = await apiFetch(`/api/albums?${params}`, { signal: controller.signal });
+				if (!res.ok) throw new Error();
+				const data: Album[] = await res.json();
+				if (!controller.signal.aborted) setAlbums(data);
+			} catch {
+				if (!controller.signal.aborted) {
+					setLoadFailed(true);
+					Toast.error("相册加载失败，请重试。");
+				}
+			} finally {
+				if (!controller.signal.aborted) setIsLoading(false);
 			}
-		} catch (error) {
-			console.error("Failed to fetch albums", error);
-		} finally {
-			setIsLoading(false);
 		}
-	};
+		void fetchAlbums();
+		return () => controller.abort();
+	}, [isAuthenticated, filters]);
 
 	const handleCreateAlbum = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!newAlbumTitle.trim()) return;
+		if (!newAlbumTitle.trim()) {
+			Toast.error("请填写相册名称。");
+			return;
+		}
 
 		setIsCreating(true);
 		try {
@@ -57,22 +150,25 @@ export default function DashboardPage() {
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify({ title: newAlbumTitle }),
+				body: JSON.stringify({
+					title: newAlbumTitle.trim(),
+					organization: organization.trim(),
+					event: event.trim(),
+				}),
 			});
 
 			if (res.ok) {
 				const newAlbum = await res.json();
 				router.push(`/dashboard/albums/${newAlbum.id}`);
 			} else {
-				const errorMsg = await res.text();
 				console.error("Server error. Status:", res.status);
-				alert(errorMsg || "Failed to create album. Are you fully logged in?");
+				Toast.error("保存相册失败，请重试。");
 				setIsCreating(false);
 			}
 		} catch (error) {
 			console.error("Network failed to connect:", error);
-			alert(
-				"Unable to reach the server. Please check your connection and try again.",
+			Toast.error(
+				"无法连接服务器，请检查网络后重试。",
 			);
 			setIsCreating(false);
 		}
@@ -92,13 +188,27 @@ export default function DashboardPage() {
 				<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
 					<div>
 						<h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-							My Albums
+							我的相册
 						</h1>
 						<p className="text-zinc-500 mt-1">
-							Create and manage your photo albums.
+							创建和管理你的活动相册。
 						</p>
 					</div>
 				</div>
+
+				<form role="search" aria-label="筛选相册" onSubmit={(e) => {
+					e.preventDefault();
+					setFilters({ organization: filterOrganization.trim(), event: filterEvent.trim() });
+				}} className="flex flex-wrap items-end gap-3 rounded-2xl border bg-background p-4">
+					<Input aria-label="按组织筛选" className="min-w-0 grow basis-48" value={filterOrganization} onChange={(e) => setFilterOrganization(e.target.value)} placeholder="输入完整组织名称" />
+					<Input aria-label="按活动筛选" className="min-w-0 grow basis-48" value={filterEvent} onChange={(e) => setFilterEvent(e.target.value)} placeholder="输入完整活动名称" />
+					<Button type="submit">搜索</Button>
+					<Button type="button" variant="outline" onClick={() => {
+						setFilterOrganization("");
+						setFilterEvent("");
+						setFilters({ organization: "", event: "" });
+					}}>重置</Button>
+				</form>
 
 				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
 					<div className="bg-violet-50 dark:bg-violet-950 border-2 border-dashed border-violet-200 dark:border-violet-800 rounded-2xl p-6 flex flex-col justify-center">
@@ -106,29 +216,33 @@ export default function DashboardPage() {
 							<Plus className="w-5 h-5 text-violet-600 dark:text-violet-400" />
 						</div>
 						<h3 className="font-bold text-lg text-violet-900 dark:text-violet-100 mb-1">
-							Create New Album
+							新建相册
 						</h3>
 						<p className="text-sm text-violet-700/70 dark:text-violet-300/70 mb-4">
-							Give your album a name to start uploading.
+							为相册起个名字，即可开始上传。
 						</p>
 						<form onSubmit={handleCreateAlbum} className="w-full space-y-3">
-							<input
-								type="text"
-								placeholder="e.g., Sarah's Wedding 2026"
-								className="w-full text-sm px-4 py-3 border border-violet-200 dark:border-violet-800 rounded-xl bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-violet-500 transition-all dark:text-white"
-							value={newAlbumTitle}
-							onChange={(e) => setNewAlbumTitle(e.target.value)}
-							disabled={isCreating}
-						/>
+							<label className="block space-y-1 text-sm font-medium">
+								<span>相册名称</span>
+								<Input maxLength={255} value={newAlbumTitle} onChange={(e) => setNewAlbumTitle(e.target.value)} disabled={isCreating} placeholder="例如：签到现场" />
+							</label>
+							<label className="block space-y-1 text-sm font-medium">
+								<span>组织（选填）</span>
+								<Input maxLength={255} value={organization} onChange={(e) => setOrganization(e.target.value)} disabled={isCreating} />
+							</label>
+							<label className="block space-y-1 text-sm font-medium">
+								<span>活动（选填）</span>
+								<Input maxLength={255} value={event} onChange={(e) => setEvent(e.target.value)} disabled={isCreating} />
+							</label>
 						<Button
 							type="submit"
 							className="w-full bg-violet-600 hover:bg-violet-700 text-white font-semibold py-5 rounded-xl"
-							disabled={isCreating || !newAlbumTitle}
+							disabled={isCreating || !newAlbumTitle.trim()}
 						>
 							{isCreating ? (
 								<Loader2 className="w-5 h-5 animate-spin" />
 							) : (
-								"Create & Upload Photos"
+								"创建相册并上传照片"
 							)}
 						</Button>
 						</form>
@@ -140,20 +254,21 @@ export default function DashboardPage() {
 						</div>
 					)}
 
-					{!isLoading && albums.length === 0 && (
+					{!isLoading && loadFailed && <Button variant="outline" onClick={() => setFilters({ ...filters })}>重试</Button>}
+
+					{!isLoading && !loadFailed && albums.length === 0 && (
 						<div className="col-span-1 sm:col-span-1 lg:col-span-2 border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-col items-center justify-center py-16 px-6 text-center">
 							<FolderOpen className="w-12 h-12 text-zinc-300 dark:text-zinc-600 mb-4" />
 							<h3 className="text-lg font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-								No albums yet
+								{filters.organization || filters.event ? "没有符合条件的相册" : "暂无相册"}
 							</h3>
 							<p className="text-sm text-zinc-500 max-w-xs">
-								Create your first album to start uploading and sharing photos
-								with guests.
+								{filters.organization || filters.event ? "请调整筛选条件，或重置后查看全部相册。" : "创建第一个相册，就能上传照片并分享给访客。"}
 							</p>
 						</div>
 					)}
 
-					{!isLoading &&
+					{!isLoading && !loadFailed &&
 						albums.map((album) => (
 							<div
 								key={album.id}
@@ -162,8 +277,6 @@ export default function DashboardPage() {
 								}
 								className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden cursor-pointer hover:shadow-lg hover:border-violet-300 dark:hover:border-violet-700 transition-all group relative"
 							>
-								<div className="absolute top-0 left-0 w-1 h-full bg-violet-500 rounded-l-2xl" />
-
 								<div className="p-6 pl-5">
 									<div className="w-10 h-10 bg-zinc-100 dark:bg-zinc-800 rounded-xl flex items-center justify-center mb-4 group-hover:bg-violet-50 dark:group-hover:bg-violet-900/30 transition-colors">
 										<ImageIcon className="w-5 h-5 text-zinc-500 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors" />
@@ -171,9 +284,11 @@ export default function DashboardPage() {
 									<h3 className="font-bold text-lg text-zinc-900 dark:text-zinc-100 line-clamp-1">
 										{album.title}
 									</h3>
+									{album.organization && <p className="mt-2 break-words text-sm">组织：{album.organization}</p>}
+									{album.event && <p className="break-words text-sm">活动：{album.event}</p>}
 									<p className="text-sm text-zinc-500 flex items-center gap-1.5 mt-2">
 										<Calendar className="w-3.5 h-3.5" />
-										{new Date(album.createdAt).toLocaleDateString(undefined, {
+										{new Date(album.createdAt).toLocaleDateString("zh-CN", {
 											year: "numeric",
 											month: "short",
 											day: "numeric",
@@ -182,7 +297,7 @@ export default function DashboardPage() {
 
 									<div className="mt-5 flex flex-col gap-2">
 										<Button className="flex-1 text-xs h-9 bg-violet-600 hover:bg-violet-700 text-white">
-											View Album <ChevronRight className="w-3 h-3 ml-1" />
+											查看相册 <ChevronRight className="w-3 h-3 ml-1" />
 										</Button>
 										<Button
 											variant="outline"
@@ -192,8 +307,10 @@ export default function DashboardPage() {
 												router.push(`/dashboard/albums/${album.id}`);
 											}}
 										>
-											Add Photos
+											添加照片
 										</Button>
+										<EditAlbumDialog album={album} disabled={isCreating}
+											onSaved={() => setFilters((current) => ({ ...current }))} />
 									</div>
 								</div>
 							</div>

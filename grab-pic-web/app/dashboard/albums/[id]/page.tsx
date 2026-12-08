@@ -3,6 +3,9 @@
 import { useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Turnstile } from "@marsidev/react-turnstile";
+import Toast from "tdesign-mobile-react/es/toast";
+import "tdesign-mobile-react/es/toast/style/index.css";
+import { readErrorMessage } from "@/lib/errorMessage";
 import { Button } from "@/components/ui/button";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import {
@@ -14,7 +17,6 @@ import {
 	Info,
 	CheckCircle2,
 	Image as ImageIcon,
-	AlertCircle,
 	Loader2,
 	ArrowLeft,
 	Eye,
@@ -61,8 +63,8 @@ export default function AlbumUploadPage() {
 		const selected = Array.from(e.target.files);
 		const oversized = selected.filter((f) => f.size > MAX_PHOTO_SIZE);
 		if (oversized.length > 0) {
-			alert(
-				`${oversized.length} photo(s) exceed the 10 MB limit and were skipped.`,
+			Toast.error(
+				`${oversized.length} 张照片超过 10 MB，已跳过。`,
 			);
 		}
 
@@ -105,7 +107,7 @@ export default function AlbumUploadPage() {
 		);
 		if (pendingPhotos.length === 0) return;
 		if (isTurnstileEnabled && !turnstileToken) {
-			alert("Please complete the bot check before uploading.");
+			Toast.error("请先完成人机验证再上传。");
 			return;
 		}
 
@@ -130,15 +132,7 @@ export default function AlbumUploadPage() {
 			turnstileWasUsed = isTurnstileEnabled && Boolean(turnstileToken);
 
 			if (!response.ok) {
-				const errorMsg = await response.text();
-				if (response.status === 405) {
-					throw new Error(
-						"Upload endpoint rejected the HTTP method (405). Check backend deployment and NEXT_PUBLIC_API_URL format.",
-					);
-				}
-				throw new Error(
-					errorMsg || "Unable to prepare your upload. Please try again.",
-				);
+				throw new Error(await readErrorMessage(response, "无法准备上传，请重试。"));
 			}
 
 			const presignedUrls: string[] = await response.json();
@@ -169,11 +163,11 @@ export default function AlbumUploadPage() {
 						);
 
 						const urlObj = new URL(uploadUrl);
-						const actualS3Key = urlObj.pathname.slice(1);
+						const actualS3Key = urlObj.pathname.split("/").slice(-3).join("/");
 
 						return { ...photo, status: "success", actualS3Key };
 					} else {
-						throw new Error("S3 Upload Failed");
+						throw new Error("照片上传失败");
 					}
 				} catch {
 					setPhotos((prev) =>
@@ -204,27 +198,25 @@ export default function AlbumUploadPage() {
 				});
 
 				if (!dbResponse.ok) {
-					const errorMsg = await dbResponse.text();
-					console.error("AWS Upload succeeded, but Database save failed.");
-					alert(
-						errorMsg ||
-							"Photos uploaded to cloud, but failed to save to album.",
-					);
-				} else {
-					console.log("Successfully saved to database!");
-					setPhotos([]);
+					throw new Error("照片未能保存到相册，请先检查相册再重试。");
+				}
+				const savedIds = new Set(successfulPhotos.map((p) => p.id));
+				setPhotos((prev) => prev.filter((p) => !savedIds.has(p.id)));
+				if (successfulPhotos.length === pendingPhotos.length) {
 					didRedirectToAlbum = true;
 					router.push(`/dashboard/albums/${albumId}/view`);
 					return;
 				}
 			}
+			Toast.error("部分照片上传失败，请重试。");
 		} catch (error) {
 			console.error("Upload process failed:", error);
 			const message =
-				error instanceof Error && error.message
+				error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
 					? error.message
-					: "Something went wrong while uploading. Please try again.";
-			alert(message);
+					: "上传失败，请重试。";
+			setPhotos((prev) => prev.map((p) => ({ ...p, status: "idle" })));
+			Toast.error(message);
 		} finally {
 			if (turnstileWasUsed && !didRedirectToAlbum) {
 				resetTurnstile();
@@ -241,13 +233,13 @@ export default function AlbumUploadPage() {
 					className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
 				>
 					<ArrowLeft className="w-4 h-4" />
-					Back to Dashboard
+					返回我的相册
 				</button>
 
 				<div className="space-y-4">
 					<div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
 						<h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-							Add Photos to Album
+							添加照片
 						</h1>
 						<Button
 							variant="outline"
@@ -255,31 +247,25 @@ export default function AlbumUploadPage() {
 							className="w-full sm:w-auto"
 						>
 							<Eye className="w-4 h-4 mr-2" />
-							View Album
+							查看相册
 						</Button>
 					</div>
 
 					<div className="bg-violet-50 dark:bg-violet-950 border border-violet-100 dark:border-violet-900 rounded-2xl p-6 flex gap-4 items-start">
 						<Info className="w-6 h-6 text-violet-600 mt-1 shrink-0" />
 							<div className="space-y-2 text-sm text-violet-900 dark:text-violet-200">
-								<h3 className="font-bold text-base">How privacy works</h3>
+								<h3 className="font-bold text-base">照片可见范围</h3>
 								<p>
 									<strong className="text-zinc-900 dark:text-white">
-										<Lock className="w-3 h-3 inline pb-0.5" /> Protected
+										<Lock className="w-3 h-3 inline pb-0.5" /> 受保护
 									</strong>{" "}
-									(default). Only shown to the people in them, matched by
-									facial recognition. A guest takes a selfie and sees the photos
-									their face appears in. Switching a photo from public back to
-									protected queues it for scanning if it has not been scanned
-									yet.
+									（默认）：访客可通过人脸匹配找到有自己的照片。公开照片改为受保护后，尚未扫描的照片将加入扫描队列。
 								</p>
 							<p>
 								<strong className="text-emerald-600 dark:text-emerald-400">
-									<Globe className="w-3 h-3 inline pb-0.5" /> Public
+									<Globe className="w-3 h-3 inline pb-0.5" /> 公开
 								</strong>{" "}
-								photos are visible to anyone with the album link. Useful for
-								venue shots, scenery, and group photos you want everyone to
-								have.
+								：任何持有相册链接的人都能查看，适合分享场地、风景或合影。
 							</p>
 						</div>
 					</div>
@@ -301,21 +287,21 @@ export default function AlbumUploadPage() {
 							className="w-full sm:w-auto border-zinc-300 dark:border-zinc-700"
 						>
 							<UploadCloud className="w-4 h-4 mr-2" />
-							Select Photos
+							选择照片
 						</Button>
 						<Button
 							onClick={() => setAllPrivacy(true)}
 							variant="secondary"
 							className="hidden sm:flex text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200"
 						>
-							<Globe className="w-4 h-4 mr-2" /> Mark All Public
+							<Globe className="w-4 h-4 mr-2" /> 全部设为公开
 						</Button>
 						<Button
 							onClick={() => setAllPrivacy(false)}
 							variant="secondary"
 							className="hidden sm:flex text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200"
 						>
-							<Lock className="w-4 h-4 mr-2" /> Mark All Protected
+							<Lock className="w-4 h-4 mr-2" /> 全部设为受保护
 						</Button>
 					</div>
 
@@ -323,6 +309,7 @@ export default function AlbumUploadPage() {
 						{isTurnstileEnabled && (
 							<div className="w-full sm:w-auto flex justify-center">
 								<Turnstile
+									options={{ language: "zh-cn" }}
 									key={turnstileWidgetKey}
 									siteKey={turnstileSiteKey!}
 									onSuccess={(token) => setTurnstileToken(token)}
@@ -342,8 +329,8 @@ export default function AlbumUploadPage() {
 							className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700 text-white font-bold px-8 shadow-md transition-all"
 						>
 							{isUploading
-								? "Uploading to AWS S3..."
-								: `Upload ${photos.length} Photos`}
+								? "正在上传照片…"
+								: `上传 ${photos.length} 张照片`}
 						</Button>
 					</div>
 				</div>
@@ -352,11 +339,10 @@ export default function AlbumUploadPage() {
 					<div className="border-2 border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl p-20 flex flex-col items-center justify-center text-center bg-white dark:bg-zinc-900">
 						<ImageIcon className="w-12 h-12 text-zinc-300 mb-4" />
 						<h3 className="text-xl font-semibold text-zinc-700 dark:text-zinc-300">
-							No photos selected
+							尚未选择照片
 						</h3>
 						<p className="text-zinc-500 mt-2 max-w-sm">
-							Click the button above to select images from your computer to add
-							to this album.
+							点击上方的“选择照片”即可从设备中添加照片。
 						</p>
 					</div>
 				)}
@@ -369,7 +355,7 @@ export default function AlbumUploadPage() {
 						>
 							<Image
 								src={photo.previewUrl}
-								alt="Preview"
+								alt="照片预览"
 								fill
 								unoptimized
 								className={`object-cover transition-all duration-300 ${photo.status === "uploading" ? "opacity-50 grayscale scale-105" : ""}`}
@@ -385,26 +371,20 @@ export default function AlbumUploadPage() {
 									<CheckCircle2 className="w-10 h-10 text-emerald-500 bg-white rounded-full shadow-sm" />
 								</div>
 							)}
-							{photo.status === "error" && (
-								<div className="absolute inset-0 bg-red-500/20 flex items-center justify-center backdrop-blur-sm">
-									<AlertCircle className="w-10 h-10 text-red-500 bg-white rounded-full shadow-sm" />
-								</div>
-							)}
-
-							{photo.status === "idle" && (
+							{(photo.status === "idle" || photo.status === "error") && (
 								<>
 									<div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
 										<button
 											onClick={() => setFullScreenImage(photo.previewUrl)}
 											className="p-1.5 bg-black/60 hover:bg-black/80 text-white rounded-md backdrop-blur-md transition-colors"
-											title="Full Screen"
+											title="全屏查看"
 										>
 											<Maximize2 className="w-4 h-4" />
 										</button>
 										<button
 											onClick={() => removePhoto(photo.id)}
 											className="p-1.5 bg-red-500/80 hover:bg-red-600 text-white rounded-md backdrop-blur-md transition-colors"
-											title="Remove"
+											title="移除"
 										>
 											<X className="w-4 h-4" />
 										</button>
@@ -422,11 +402,11 @@ export default function AlbumUploadPage() {
 										>
 											{photo.isPublic ? (
 												<>
-													<Globe className="w-3 h-3" /> Public
+													<Globe className="w-3 h-3" /> 公开
 												</>
 											) : (
 												<>
-													<Lock className="w-3 h-3" /> Protected
+													<Lock className="w-3 h-3" /> 受保护
 												</>
 											)}
 										</button>
@@ -449,7 +429,7 @@ export default function AlbumUploadPage() {
 					<div className="relative w-full max-w-5xl h-[85vh]">
 						<Image
 							src={fullScreenImage}
-							alt="Full Screen Preview"
+							alt="全屏预览"
 							fill
 							className="object-contain"
 								unoptimized

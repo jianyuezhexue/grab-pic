@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-	title: "Find Your Photos",
+	title: "查找我的照片",
 	description:
-		"Take a selfie to find the photos you appear in. Your face is matched against the whole album, and you can download what comes back as a ZIP.",
+		"拍一张自拍，在相册中找到有你的照片，还可以打包下载。",
 	openGraph: {
-		title: "Find Your Photos | GrabPic",
+		title: "查找我的照片 · GrabPic",
 		description:
-			"Take a selfie to find the event photos you appear in.",
+			"通过自拍找到活动中有你的照片。",
 	},
 	twitter: {
 		card: "summary_large_image",
-		title: "Find Your Photos | GrabPic",
+		title: "查找我的照片 · GrabPic",
 		description:
-			"Take a selfie to find the event photos you appear in.",
+			"通过自拍找到活动中有你的照片。",
 	},
 };
 

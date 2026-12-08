@@ -1,0 +1,105 @@
+fullnameOverride: grabpic-prod
+deploymentType: RECREATE
+containerName: api
+appMetrics: false
+replicaCount: 1
+autoscaling:
+  enabled: false
+deployment:
+  strategy:
+    rolling: {maxSurge: 0, maxUnavailable: 1}
+# Service targets the web listener in the shared Pod network namespace.
+ContainerPort:
+  - name: app
+    port: 3000
+    servicePort: 80
+    protocol: TCP
+service:
+  type: ClusterIP
+ReadinessProbe:
+  tcp: true
+  port: 8080
+LivenessProbe:
+  tcp: true
+  port: 8080
+  initialDelaySeconds: 120
+resources:
+  requests: {cpu: 200m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: grabpic.buildingblock.top
+      pathType: Prefix
+      paths: ["/"]
+  tls:
+    - hosts: [grabpic.buildingblock.top]
+      secretName: grabpic-prod-tls
+containers:
+  - name: web
+    image: 103.116.245.77:30091/devtron/grabpic-web:casdoor-1
+    env:
+      - name: AWS_BUCKET_NAME
+        valueFrom:
+          secretKeyRef: {name: grabpic-storage, key: AWS_BUCKET_NAME}
+      - name: AWS_REGION
+        valueFrom:
+          secretKeyRef: {name: grabpic-storage, key: AWS_REGION}
+      - name: IMAGE_PROXY_ALLOWED_HOSTS
+        value: "$(AWS_BUCKET_NAME).s3.oss-$(AWS_REGION).aliyuncs.com"
+    readinessProbe:
+      httpGet: {path: /login, port: 3000}
+    resources:
+      requests: {cpu: 100m, memory: 192Mi}
+      limits: {cpu: "1", memory: 512Mi}
+  - name: search
+    image: 103.116.245.77:30091/devtron/grabpic-face:oss-1
+    command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "5000"]
+    envFrom:
+      - secretRef: {name: grabpic-db}
+    env:
+      - name: ALLOWED_ORIGINS
+        value: https://grabpic.buildingblock.top
+      - name: TURNSTILE_SECRET
+        valueFrom:
+          secretKeyRef: {name: grabpic-turnstile, key: TURNSTILE_SECRET, optional: true}
+      - name: TURNSTILE_ALLOWED_HOSTNAMES
+        value: grabpic.buildingblock.top
+    readinessProbe:
+      tcpSocket: {port: 5000}
+    resources:
+      requests: {cpu: 250m, memory: 2Gi}
+      limits: {cpu: "2", memory: 3Gi}
+  - name: worker
+    image: 103.116.245.77:30091/devtron/grabpic-face:oss-1
+    envFrom:
+      - secretRef: {name: grabpic-db}
+      - secretRef: {name: grabpic-storage}
+      - secretRef: {name: grabpic-smq}
+    resources:
+      requests: {cpu: 250m, memory: 2Gi}
+      limits: {cpu: "2", memory: 3Gi}
+EnvVariables:
+  - name: CORS_ALLOWED_ORIGINS
+    value: https://grabpic.buildingblock.top
+  - name: TURNSTILE_ALLOWED_HOSTNAMES
+    value: grabpic.buildingblock.top
+EnvVariablesFromSecretKeys:
+  - {name: DB_HOST, secretName: grabpic-db, keyName: DB_HOST}
+  - {name: DB_PORT, secretName: grabpic-db, keyName: DB_PORT}
+  - {name: DB_NAME, secretName: grabpic-db, keyName: DB_NAME}
+  - {name: DB_USERNAME, secretName: grabpic-db, keyName: DB_USER}
+  - {name: DB_PASSWORD, secretName: grabpic-db, keyName: DB_PASSWORD}
+  - {name: OSS_ENDPOINT, secretName: grabpic-storage, keyName: OSS_ENDPOINT}
+  - {name: AWS_BUCKET_NAME, secretName: grabpic-storage, keyName: AWS_BUCKET_NAME}
+  - {name: AWS_ACCESS_KEY_ID, secretName: grabpic-storage, keyName: AWS_ACCESS_KEY_ID}
+  - {name: AWS_SECRET_ACCESS_KEY, secretName: grabpic-storage, keyName: AWS_SECRET_ACCESS_KEY}
+  - {name: AWS_REGION, secretName: grabpic-storage, keyName: AWS_REGION}
+  - {name: SMQ_ENDPOINT, secretName: grabpic-smq, keyName: SMQ_ENDPOINT}
+  - {name: SMQ_QUEUE_NAME, secretName: grabpic-smq, keyName: SMQ_QUEUE_NAME}
+  - {name: SMQ_ACCESS_KEY_ID, secretName: grabpic-smq, keyName: SMQ_ACCESS_KEY_ID}
+  - {name: SMQ_ACCESS_KEY_SECRET, secretName: grabpic-smq, keyName: SMQ_ACCESS_KEY_SECRET}
+  - {name: REDIS_URL, secretName: grabpic-redis, keyName: REDIS_URL}

@@ -1,5 +1,7 @@
 package com.grabpic.api.controller;
 
+import com.grabpic.api.dto.AlbumCreateRequest;
+import com.grabpic.api.dto.AlbumResponse;
 import com.grabpic.api.dto.PhotoSaveRequest;
 import com.grabpic.api.model.AccessMode;
 import com.grabpic.api.model.Photo;
@@ -7,7 +9,7 @@ import com.grabpic.api.model.SharedAlbum;
 import com.grabpic.api.repository.PhotoRepository;
 import com.grabpic.api.repository.SharedAlbumRepository;
 import com.grabpic.api.service.S3StorageService;
-import com.grabpic.api.service.SqsService;
+import com.grabpic.api.service.SmqService;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -29,53 +31,67 @@ public class AlbumController {
     private final S3StorageService s3StorageService;
     private final SharedAlbumRepository albumRepository;
     private final PhotoRepository photoRepository;
-    private final SqsService sqsService;
+    private final SmqService smqService;
     private final TurnstileService turnstileService;
 
     public AlbumController(S3StorageService s3StorageService,
                            SharedAlbumRepository albumRepository,
                            PhotoRepository photoRepository,
-                           SqsService sqsService,
+                           SmqService smqService,
                            TurnstileService turnstileService) {
         this.s3StorageService = s3StorageService;
         this.albumRepository = albumRepository;
         this.photoRepository = photoRepository;
-        this.sqsService = sqsService;
+        this.smqService = smqService;
         this.turnstileService = turnstileService;
     }
 
     @PostMapping
-    public ResponseEntity<?> createAlbum(
-            @RequestBody com.grabpic.api.dto.AlbumCreateRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
+    public ResponseEntity<?> createAlbum(@RequestBody AlbumCreateRequest request,
+                                         @AuthenticationPrincipal Jwt jwt) {
         SharedAlbum album = new SharedAlbum();
-        album.setTitle(request.getTitle());
-
         album.setHostId(jwt.getSubject());
+        return saveAlbum(album, request);
+    }
 
-        SharedAlbum savedAlbum = albumRepository.save(album);
-        return ResponseEntity.ok(new com.grabpic.api.dto.AlbumResponse(
-                savedAlbum.getId().toString(),
-                savedAlbum.getTitle(),
-                savedAlbum.getCreatedAt().toString()
-        ));
+    @PutMapping("/{albumId}")
+    public ResponseEntity<?> updateAlbum(@PathVariable UUID albumId, @RequestBody AlbumCreateRequest request,
+                                         @AuthenticationPrincipal Jwt jwt) {
+        var album = albumRepository.findByIdAndHostId(albumId, jwt.getSubject());
+        if (album.isEmpty()) return ResponseEntity.notFound().build();
+        return saveAlbum(album.get(), request);
+    }
+
+    private ResponseEntity<?> saveAlbum(SharedAlbum album, AlbumCreateRequest request) {
+        String title = normalize(request.getTitle());
+        String organization = normalize(request.getOrganization());
+        String event = normalize(request.getEvent());
+        if (title.isEmpty() || title.length() > 255 || organization.length() > 255 || event.length() > 255) {
+            return ResponseEntity.badRequest().body("请填写相册名称，各字段最多可输入 255 个字符。");
+        }
+        album.setTitle(title);
+        album.setOrganization(organization.isEmpty() ? null : organization);
+        album.setEvent(event.isEmpty() ? null : event);
+        return ResponseEntity.ok(AlbumResponse.from(albumRepository.save(album)));
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.strip();
+    }
+
+    @GetMapping("/{albumId}")
+    public ResponseEntity<AlbumResponse> getAlbum(@PathVariable UUID albumId, @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.of(albumRepository.findByIdAndHostId(albumId, jwt.getSubject()).map(AlbumResponse::from));
     }
 
     @GetMapping
-    public ResponseEntity<List<com.grabpic.api.dto.AlbumResponse>> getAllAlbums(@AuthenticationPrincipal Jwt jwt) {
-        String hostId = jwt.getSubject();
-        List<SharedAlbum> albums = albumRepository.findByHostId(hostId);
-        List<com.grabpic.api.dto.AlbumResponse> response = albums.stream()
-                .map(a -> new com.grabpic.api.dto.AlbumResponse(
-                        a.getId().toString(),
-                        a.getTitle(),
-                        a.getCreatedAt().toString()
-                ))
-                .toList();
-        return ResponseEntity.ok(response);
+    public List<AlbumResponse> getAllAlbums(@RequestParam(defaultValue = "") String organization,
+                                            @RequestParam(defaultValue = "") String event,
+                                            @AuthenticationPrincipal Jwt jwt) {
+        return albumRepository.search(jwt.getSubject(), normalize(organization), normalize(event))
+                .stream().map(AlbumResponse::from).toList();
     }
-    
+
     private static final int MAX_UPLOAD_BATCH = 50;
     private static final long MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024;
     private static final long MAX_PHOTOS_PER_USER = 500;
@@ -193,10 +209,10 @@ public class AlbumController {
 
         photoRepository.saveAll(photosToSave);
 
-        List<SqsService.PhotoMessage> sqsMessages = photosToSave.stream()
-                .map(p -> new SqsService.PhotoMessage(p.getId().toString(), p.getStorageUrl()))
+        List<SmqService.PhotoMessage> photoMessages = photosToSave.stream()
+                .map(p -> new SmqService.PhotoMessage(p.getId().toString(), p.getStorageUrl()))
                 .toList();
-        sqsService.sendPhotosForProcessingBatch(sqsMessages);
+        smqService.sendPhotosForProcessingBatch(photoMessages);
 
         return ResponseEntity.ok().body("Successfully saved " + photosToSave.size() + " photos.");
     }
@@ -356,7 +372,7 @@ public class AlbumController {
             if (previousMode == AccessMode.PUBLIC
                     && nextMode == AccessMode.PROTECTED
                     && !photo.isProcessed()) {
-                sqsService.sendPhotoForProcessing(photo.getId().toString(), photo.getStorageUrl());
+                smqService.sendPhotoForProcessing(photo.getId().toString(), photo.getStorageUrl());
             }
 
             return ResponseEntity.ok().body("Privacy updated.");
@@ -410,12 +426,12 @@ public class AlbumController {
         }
 
         List<Photo> albumPhotos = photoRepository.findByAlbumId(albumId);
-        List<SqsService.PhotoMessage> unprocessed = albumPhotos.stream()
+        List<SmqService.PhotoMessage> unprocessed = albumPhotos.stream()
                 .filter(photo -> !photo.isProcessed())
-                .map(photo -> new SqsService.PhotoMessage(photo.getId().toString(), photo.getStorageUrl()))
+                .map(photo -> new SmqService.PhotoMessage(photo.getId().toString(), photo.getStorageUrl()))
                 .toList();
 
-        sqsService.sendPhotosForProcessingBatch(unprocessed);
+        smqService.sendPhotosForProcessingBatch(unprocessed);
         return ResponseEntity.ok().body(
                 java.util.Map.of(
                         "queued", unprocessed.size(),

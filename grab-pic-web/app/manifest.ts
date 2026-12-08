@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
-		name: "GrabPic: Event Photo Sharing with Face Search",
+		name: "GrabPic · 活动相册与人脸搜图",
 		short_name: "GrabPic",
 		description:
-			"Upload the photos from your event and share one link. Guests take a selfie and get back the photos they appear in.",
+			"上传活动照片并分享链接，访客通过自拍即可找到自己的照片。",
 		start_url: "/",
 		display: "standalone",
 		background_color: "#09090b",

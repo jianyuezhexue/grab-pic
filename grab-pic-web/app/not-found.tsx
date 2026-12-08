@@ -16,11 +16,10 @@ export default function NotFound() {
 						404
 					</p>
 					<h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-50">
-						Page not found
+						页面不存在
 					</h1>
 					<p className="text-zinc-500 dark:text-zinc-400 text-sm leading-relaxed max-w-xs mx-auto">
-						The page you&apos;re looking for doesn&apos;t exist or may have been
-						moved. Double-check the URL or head back home.
+						页面可能已移动，请检查网址或返回首页。
 					</p>
 				</div>
 
@@ -31,14 +30,14 @@ export default function NotFound() {
 						className="px-6 py-5 font-semibold"
 					>
 						<ArrowLeft className="w-4 h-4 mr-2" />
-						Go Back
+						返回上一页
 					</Button>
 					<Button
 						onClick={() => router.push("/")}
 						className="bg-violet-600 hover:bg-violet-700 text-white px-6 py-5 font-semibold"
 					>
 						<Home className="w-4 h-4 mr-2" />
-						Back to Home
+						返回首页
 					</Button>
 				</div>
 

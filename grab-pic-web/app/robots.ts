@@ -9,6 +9,6 @@ export default function robots(): MetadataRoute.Robots {
 				disallow: ["/dashboard", "/api/"],
 			},
 		],
-		sitemap: "https://grab-pic.vercel.app/sitemap.xml",
+		sitemap: "https://grabpic.buildingblock.top/sitemap.xml",
 	};
 }

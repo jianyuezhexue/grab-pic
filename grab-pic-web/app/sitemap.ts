@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const SITE_URL = "https://grab-pic.vercel.app";
+const SITE_URL = "https://grabpic.buildingblock.top";
 
 export default function sitemap(): MetadataRoute.Sitemap {
 	return [

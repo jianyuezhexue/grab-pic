@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "GrabPic: Event Photo Sharing with Face Search";
+export const alt = "GrabPic · 活动相册与人脸搜图";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -76,7 +76,7 @@ export default function OGImage() {
 						marginBottom: 24,
 					}}
 				>
-					Event photo sharing with face search
+					活动相册与人脸搜图
 				</div>
 
 				<div
@@ -88,8 +88,7 @@ export default function OGImage() {
 						lineHeight: 1.5,
 					}}
 				>
-					Upload the photos from your event and share one link. Guests take a
-					selfie and get back the photos they appear in.
+					上传活动照片并分享链接，访客通过自拍即可找到自己的照片。
 				</div>
 			</div>
 		),

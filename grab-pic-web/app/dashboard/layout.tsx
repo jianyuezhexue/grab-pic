@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-	title: "Dashboard",
+	title: "我的相册",
 	description:
-		"Your GrabPic albums. Create an album, upload photos, and share the link with your guests.",
+		"创建活动相册、上传照片，并分享给访客。",
 	robots: {
 		index: false,
 		follow: false,

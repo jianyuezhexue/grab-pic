@@ -1,9 +1,7 @@
-import { supabase } from "@/lib/supabase";
+import { currentUser } from "@/lib/auth";
 
 export async function apiFetch(endpoint: string, options: RequestInit = {}) {
-	const {
-		data: { session },
-	} = await supabase.auth.getSession();
+	const session = await currentUser();
 
 	const headers = new Headers(options.headers);
 

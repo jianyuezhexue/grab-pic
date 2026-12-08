@@ -3,6 +3,9 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { Turnstile } from "@marsidev/react-turnstile";
+import Toast from "tdesign-mobile-react/es/toast";
+import "tdesign-mobile-react/es/toast/style/index.css";
+import { readErrorMessage } from "@/lib/errorMessage";
 import { Button } from "@/components/ui/button";
 import {
 	ScanFace,
@@ -53,9 +56,10 @@ export default function GuestWelcomePage() {
 	const [matchedPhotos, setMatchedPhotos] = useState<Photo[]>([]);
 
 	const [isLoading, setIsLoading] = useState(true);
-	const [error, setError] = useState("");
+	const [loadFailed, setLoadFailed] = useState(false);
 
 	const [selfie, setSelfie] = useState<File | null>(null);
+	const [matchThreshold, setMatchThreshold] = useState(0.55);
 	const [isSearching, setIsSearching] = useState(false);
 
 	const [fullScreenPhoto, setFullScreenPhoto] = useState<Photo | null>(null);
@@ -85,13 +89,14 @@ export default function GuestWelcomePage() {
 		const fetchAlbumDetails = async () => {
 			try {
 				const res = await fetch(`/api/albums/${albumId}/guest/details`);
-				if (!res.ok) throw new Error("Album not found or private");
+				if (!res.ok) throw new Error("相册不存在或未公开");
 
 				const data = await res.json();
 				setAlbumTitle(data.title);
 				setPublicPhotos(data.publicPhotos || []);
 			} catch {
-				setError("This album doesn't exist or is unavailable.");
+				setLoadFailed(true);
+				Toast.error("相册不存在或暂时无法访问。");
 			} finally {
 				setIsLoading(false);
 			}
@@ -127,8 +132,8 @@ export default function GuestWelcomePage() {
 			setIsCameraOpen(true);
 		} catch (err) {
 			console.error("Error accessing camera:", err);
-			alert(
-				"Could not access camera. Please check your permissions or upload a file instead.",
+			Toast.error(
+				"无法使用摄像头，请检查相机权限。",
 			);
 		}
 	};
@@ -181,7 +186,7 @@ export default function GuestWelcomePage() {
 			await downloadImage(photo.viewUrl, `grabpic-${photo.id}.jpg`);
 		} catch (error) {
 			console.error("Single photo download failed:", error);
-			alert("Failed to download photo.");
+			Toast.error("照片下载失败。");
 		}
 	};
 
@@ -218,7 +223,7 @@ export default function GuestWelcomePage() {
 			URL.revokeObjectURL(url);
 		} catch (error) {
 			console.error("Zip download failed:", error);
-			alert("Failed to download photos.");
+			Toast.error("照片下载失败。");
 		} finally {
 			setIsDownloadingZip(false);
 		}
@@ -232,31 +237,19 @@ export default function GuestWelcomePage() {
 	const handleSearch = async () => {
 		if (!selfie) return;
 		if (isTurnstileEnabled && !turnstileToken) {
-			alert("Please complete the bot check before searching.");
+			Toast.error("请先完成人机验证。");
 			return;
 		}
 
 		setIsSearching(true);
 		setMatchedPhotos([]);
 
-		const readErrorMessage = async (res: Response, fallback: string) => {
-			const raw = await res.text();
-			if (!raw) return fallback;
-			try {
-				const parsed = JSON.parse(raw) as { error?: unknown };
-				if (typeof parsed.error === "string" && parsed.error.trim()) {
-					return parsed.error;
-				}
-			} catch {
-				return raw.startsWith("<!DOCTYPE") ? fallback : raw;
-			}
-			return fallback;
-		};
 
 		try {
 			const formData = new FormData();
 			formData.append("file", selfie);
 			formData.append("album_id", albumId);
+			formData.append("match_threshold", matchThreshold.toFixed(2));
 			const headers: Record<string, string> = {};
 			if (turnstileToken) {
 				headers["X-Turnstile-Token"] = turnstileToken;
@@ -274,7 +267,7 @@ export default function GuestWelcomePage() {
 			if (!aiRes.ok) {
 				const msg = await readErrorMessage(
 					aiRes,
-					"Face search service is unavailable. Please try again.",
+					"照片搜索服务暂时不可用，请稍后再试。",
 				);
 				throw new Error(msg);
 			}
@@ -284,13 +277,13 @@ export default function GuestWelcomePage() {
 				aiData = await aiRes.json();
 			} catch {
 				throw new Error(
-					"Face search service returned an invalid response. Please try again.",
+					"搜索结果读取失败，请重试。",
 				);
 			}
 			const photoIds = aiData.matched_photo_ids;
 
 			if (!photoIds || photoIds.length === 0) {
-				alert("We couldn't find any photos of you in this album!");
+				Toast("这本相册中没有找到匹配的照片。");
 				setIsSearching(false);
 				return;
 			}
@@ -304,7 +297,7 @@ export default function GuestWelcomePage() {
 			if (!sbRes.ok) {
 				const msg = await readErrorMessage(
 					sbRes,
-					"Failed to retrieve your photos.",
+					"无法获取匹配照片。",
 				);
 				throw new Error(msg);
 			}
@@ -313,8 +306,9 @@ export default function GuestWelcomePage() {
 			setMatchedPhotos(finalPhotos);
 		} catch (err: unknown) {
 			console.error(err);
-			alert(
-				err instanceof Error ? err.message : "An error occurred during search.",
+			Toast.error(
+				err instanceof TypeError ? "无法连接照片搜索服务，请重试。"
+					: err instanceof Error ? err.message : "搜索失败，请重试。",
 			);
 		} finally {
 			setIsSearching(false);
@@ -329,16 +323,10 @@ export default function GuestWelcomePage() {
 		);
 	}
 
-	if (error) {
+	if (loadFailed) {
 		return (
 			<div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-6 text-center">
-				<div>
-					<ImageIcon className="w-16 h-16 text-zinc-400 mx-auto mb-4" />
-					<h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">
-						Oops!
-					</h1>
-					<p className="text-zinc-500">{error}</p>
-				</div>
+				<Button onClick={() => window.location.reload()}>重试</Button>
 			</div>
 		);
 	}
@@ -355,15 +343,14 @@ export default function GuestWelcomePage() {
 							{albumTitle}
 						</h1>
 						<p className="text-zinc-500 mt-3 text-sm leading-relaxed">
-							Browse the public photos below, or take a selfie to find the
-							protected ones you appear in.
+							浏览下方的公开照片，或拍一张自拍，找出受保护照片中有你的那些。
 						</p>
 					</div>
 
 					<div className="bg-zinc-50 dark:bg-zinc-900 rounded-2xl p-6 shadow-sm border border-zinc-100 dark:border-zinc-800 space-y-6">
 						<div className="flex items-center justify-center gap-2 text-sm font-bold text-zinc-700 dark:text-zinc-300">
 							<UserSearch className="w-4 h-4 text-violet-500" />
-							Find your photos
+							查找我的照片
 						</div>
 
 						{isCameraOpen && !selfie ? (
@@ -383,13 +370,13 @@ export default function GuestWelcomePage() {
 										variant="outline"
 										className="flex-1"
 									>
-										Cancel
+										取消
 									</Button>
 									<Button
 										onClick={takeDesktopPhoto}
 										className="flex-1 bg-violet-600 hover:bg-violet-700"
 									>
-										Snap Photo
+										拍照
 									</Button>
 								</div>
 							</div>
@@ -398,7 +385,7 @@ export default function GuestWelcomePage() {
 								<div className="relative w-40 h-40 mx-auto rounded-full overflow-hidden border-4 border-violet-100 dark:border-violet-900 shadow-xl ring-4 ring-white dark:ring-zinc-900">
 									<img
 										src={URL.createObjectURL(selfie)}
-										alt="Your selfie"
+										alt="我的自拍"
 										className="w-full h-full object-cover"
 									/>
 								</div>
@@ -411,7 +398,7 @@ export default function GuestWelcomePage() {
 									}}
 									className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
 								>
-									Retake Selfie
+									重新拍摄
 								</Button>
 							</div>
 						) : (
@@ -445,21 +432,44 @@ export default function GuestWelcomePage() {
 										<p className="text-sm font-bold text-zinc-700 dark:text-zinc-200">
 											{shouldUseFilePicker
 												? isMobile
-													? "Tap to upload a selfie"
-													: "Click to upload a selfie"
-												: "Click to take a selfie"}
+													? "点此上传自拍"
+													: "点击上传自拍"
+												: "点击拍摄自拍"}
 										</p>
 										<p className="text-xs text-zinc-400 mt-1">
-											We don&apos;t save your face data.
+											自拍仅用于本次匹配。
 										</p>
 									</div>
 								</div>
 							</div>
 						)}
 
+						<div className="space-y-1">
+							<div className="flex items-center justify-between text-sm">
+								<label htmlFor="match-threshold" className="font-medium">匹配阈值</label>
+								<output htmlFor="match-threshold" className="tabular-nums">{matchThreshold.toFixed(2)}</output>
+							</div>
+							<input
+								id="match-threshold"
+								type="range"
+								min="0.35"
+								max="0.65"
+								step="0.01"
+								value={matchThreshold}
+								disabled={isSearching}
+								onChange={(event) => setMatchThreshold(event.target.valueAsNumber)}
+								className="w-full accent-violet-600"
+							/>
+							<div className="flex justify-between text-xs text-zinc-500">
+								<span>更严格</span>
+								<span>更多结果</span>
+							</div>
+						</div>
+
 						{isTurnstileEnabled && (
 							<div className="flex justify-center my-4">
 								<Turnstile
+									options={{ language: "zh-cn" }}
 									key={turnstileWidgetKey}
 									siteKey={turnstileSiteKey!}
 									onSuccess={(token) => setTurnstileToken(token)}
@@ -476,11 +486,10 @@ export default function GuestWelcomePage() {
 						>
 							{isSearching ? (
 								<>
-									<Loader2 className="w-5 h-5 mr-2 animate-spin" /> Scanning
-									Album...
+									<Loader2 className="w-5 h-5 mr-2 animate-spin" /> 正在搜索相册…
 								</>
 							) : (
-								"Find My Photos"
+								"查找我的照片"
 							)}
 						</Button>
 					</div>
@@ -494,11 +503,10 @@ export default function GuestWelcomePage() {
 							<div className="flex items-center gap-3 border-b border-violet-100 dark:border-violet-900 pb-4">
 								<UserSearch className="w-6 h-6 text-violet-500" />
 								<h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-									Your Photos
+									我的照片
 								</h2>
 								<span className="bg-violet-100 dark:bg-violet-900 text-violet-600 dark:text-violet-400 text-sm font-bold px-4 py-1.5 rounded-full shadow-sm ml-auto">
-									{matchedPhotos.length} Match
-									{matchedPhotos.length === 1 ? "" : "es"}
+									{matchedPhotos.length} 张匹配照片
 								</span>
 							</div>
 
@@ -512,7 +520,7 @@ export default function GuestWelcomePage() {
 									}}
 								>
 									<CheckSquare className="w-4 h-4 mr-1.5" />
-									{isGuestSelecting ? "Cancel" : "Select"}
+									{isGuestSelecting ? "取消" : "选择"}
 								</Button>
 								{isGuestSelecting && (
 									<>
@@ -528,11 +536,11 @@ export default function GuestWelcomePage() {
 											}}
 										>
 											{guestSelectedIds.length === matchedPhotos.length
-												? "Deselect All"
-												: "Select All"}
+												? "取消全选"
+												: "全选"}
 										</Button>
 										<span className="text-sm text-zinc-500 font-medium">
-											{guestSelectedIds.length} selected
+											{guestSelectedIds.length} 张已选
 										</span>
 										<Button
 											size="sm"
@@ -547,7 +555,7 @@ export default function GuestWelcomePage() {
 											) : (
 												<Download className="w-4 h-4 mr-1.5" />
 											)}
-											Download Zip
+											打包下载
 										</Button>
 									</>
 								)}
@@ -569,7 +577,7 @@ export default function GuestWelcomePage() {
 									>
 										<img
 											src={photo.viewUrl}
-											alt="Matched Photo"
+											alt="匹配的照片"
 											className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
 										/>
 
@@ -595,7 +603,7 @@ export default function GuestWelcomePage() {
 															openFullScreen(photo, matchedPhotos);
 														}}
 														className="p-2 bg-white/90 hover:bg-white rounded-full shadow-lg transition-colors"
-														title="View Full Screen"
+														title="全屏查看"
 													>
 														<Maximize2 className="w-4 h-4 text-zinc-800" />
 													</button>
@@ -605,7 +613,7 @@ export default function GuestWelcomePage() {
 															handleDownloadSingle(photo);
 														}}
 														className="p-2 bg-white/90 hover:bg-white rounded-full shadow-lg transition-colors"
-														title="Download"
+														title="下载"
 													>
 														<Download className="w-4 h-4 text-zinc-800" />
 													</button>
@@ -623,12 +631,12 @@ export default function GuestWelcomePage() {
 							<div className="flex items-center gap-3">
 								<Images className="w-6 h-6 text-zinc-400" />
 								<h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-									Album Gallery
+									公开照片
 								</h2>
 							</div>
 							<span className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 text-sm font-bold px-4 py-1.5 rounded-full shadow-sm">
 								{publicPhotos.length}{" "}
-								{publicPhotos.length === 1 ? "Photo" : "Photos"}
+								张照片
 							</span>
 						</div>
 
@@ -636,11 +644,10 @@ export default function GuestWelcomePage() {
 							<div className="text-center py-20 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 border-dashed">
 								<ImageIcon className="w-12 h-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-4" />
 								<h3 className="text-lg font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-									No public photos yet
+									暂无公开照片
 								</h3>
 								<p className="text-zinc-500 text-sm max-w-xs mx-auto">
-									The host hasn&apos;t shared any photos publicly yet. Take a
-									selfie above to find protected photos that match your face!
+									相册主人还没有公开照片。你可以通过自拍查找有你的受保护照片。
 								</p>
 							</div>
 						) : (
@@ -653,7 +660,7 @@ export default function GuestWelcomePage() {
 									>
 										<img
 											src={photo.viewUrl}
-											alt="Public Album Photo"
+											alt="公开照片"
 											className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
 										/>
 										<div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-300 flex items-end justify-center pb-4 opacity-0 group-hover:opacity-100">
@@ -664,7 +671,7 @@ export default function GuestWelcomePage() {
 														openFullScreen(photo, publicPhotos);
 													}}
 													className="p-2 bg-white/90 hover:bg-white rounded-full shadow-lg transition-colors"
-													title="View Full Screen"
+													title="全屏查看"
 												>
 													<Maximize2 className="w-4 h-4 text-zinc-800" />
 												</button>
@@ -674,7 +681,7 @@ export default function GuestWelcomePage() {
 														handleDownloadSingle(photo);
 													}}
 													className="p-2 bg-white/90 hover:bg-white rounded-full shadow-lg transition-colors"
-													title="Download"
+													title="下载"
 												>
 													<Download className="w-4 h-4 text-zinc-800" />
 												</button>
@@ -700,7 +707,7 @@ export default function GuestWelcomePage() {
 					<button
 						onClick={() => handleDownloadSingle(fullScreenPhoto)}
 						className="absolute top-5 right-20 p-3 bg-white/10 hover:bg-violet-600 rounded-full text-white transition-colors z-10"
-						title="Download this photo"
+						title="下载这张照片"
 					>
 						<Download className="w-5 h-5" />
 					</button>
@@ -727,7 +734,7 @@ export default function GuestWelcomePage() {
 					<div className="relative max-w-6xl w-full h-[85vh] flex items-center justify-center p-4">
 						<img
 							src={fullScreenPhoto.viewUrl}
-							alt="Full Screen"
+							alt="全屏查看"
 							className="max-w-full max-h-full object-contain rounded-sm shadow-2xl"
 						/>
 					</div>

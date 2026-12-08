@@ -46,8 +46,8 @@ export default function ThemeToggle() {
 			size="sm"
 			onClick={toggle}
 			className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
-			title={dark ? "Switch to light mode" : "Switch to dark mode"}
-			aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+			title={dark ? "切换到浅色模式" : "切换到深色模式"}
+			aria-label={dark ? "切换到浅色模式" : "切换到深色模式"}
 		>
 			{dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
 		</Button>

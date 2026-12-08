@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-	title: "Log In",
+	title: "登录",
 	description:
-		"Log in to GrabPic to manage your event photo albums. Sign in with email, Google, or GitHub.",
+		"登录 GrabPic 管理活动相册，支持邮箱、谷歌和 GitHub 登录。",
 	openGraph: {
-		title: "Log In | GrabPic",
+		title: "登录 · GrabPic",
 		description:
-			"Log in to GrabPic to manage your event photo albums.",
+			"登录 GrabPic 管理活动相册。",
 	},
 	alternates: {
 		canonical: "/login",

@@ -1,5 +1,7 @@
 # GrabPic
 
+Production uses one four-container Pod in Devtron. See [production values, required Secrets and release steps](deploy/devtron/README.md).
+
 Photo sharing for events, with face search. A host uploads every photo from the event into one album and shares a single link. Guests open the link, take a selfie, and get back only the photos they appear in.
 
 Live at [grab-pic.vercel.app](https://grab-pic.vercel.app/).
@@ -59,11 +61,11 @@ graph TD
     end
 
     subgraph "Data and Auth"
-        SupaAuth["Supabase Auth"]
+        SupaAuth["Casdoor"]
         S3["AWS S3"]
-        SQS["AWS SQS"]
+        SMQ["Alibaba Cloud SMQ"]
         CF["AWS CloudFront<br>(optional)"]
-        SupaDB["Supabase PostgreSQL<br>+ pgvector"]
+        SupaDB["PostgreSQL<br>+ pgvector"]
     end
 
     subgraph "Security"
@@ -82,14 +84,14 @@ graph TD
     AppRunner -->|"Verify JWT"| SupaAuth
     AppRunner -->|"Generate presigned URLs"| S3
     AppRunner -->|"Generate signed view URLs"| CF
-    AppRunner -->|"Queue photo for processing"| SQS
+    AppRunner -->|"Queue photo for processing"| SMQ
     AppRunner -->|"Read/write album data"| SupaDB
     AppRunner -->|"Check rate limits"| Redis
     AppRunner -->|"Verify captcha"| Turnstile
 
     CF -->|"Origin fetch"| S3
 
-    SQS -->|"Deliver queued jobs"| EC2
+    SMQ -->|"Deliver queued jobs"| EC2
     EC2 -->|"Download photos"| S3
     EC2 -->|"Store/query embeddings"| SupaDB
 
@@ -97,7 +99,7 @@ graph TD
     style AppRunner fill:#6DB33F,color:#fff
     style EC2 fill:#3776AB,color:#fff
     style S3 fill:#569A31,color:#fff
-    style SQS fill:#FF4F8B,color:#fff
+    style SMQ fill:#FF4F8B,color:#fff
     style CF fill:#8C4FFF,color:#fff
     style Redis fill:#DC382D,color:#fff
     style Turnstile fill:#F38020,color:#fff
@@ -105,7 +107,7 @@ graph TD
     style SupaAuth fill:#3FCF8E,color:#000
 ```
 
-Three services, deployed independently. They talk to each other through an SQS queue for async work and share a Postgres database and an S3 bucket. Photo viewing goes through CloudFront signed URLs when a distribution is configured and falls back to S3 presigned URLs when it is not. Rate limiting is backed by Redis; the endpoints bots would care about sit behind Cloudflare Turnstile.
+Three services, deployed independently. They talk to each other through an Alibaba Cloud SMQ queue for async work and share a Postgres database and an S3 bucket. Photo viewing goes through CloudFront signed URLs when a distribution is configured and falls back to S3 presigned URLs when it is not. Rate limiting is backed by Redis; the endpoints bots would care about sit behind Cloudflare Turnstile.
 
 The browser never calls a backend service directly. Next.js rewrites proxy everything, which keeps the backend URLs out of the client bundle and sidesteps CORS.
 
@@ -119,7 +121,7 @@ The browser never calls a backend service directly. Next.js rewrites proxy every
 | React            | 19.2.3  | UI rendering                                                |
 | TypeScript       | 5.x     | Type safety                                                 |
 | Tailwind CSS     | 4.x     | Styling, dark mode                                          |
-| Supabase JS      | 2.97.0  | Client auth (OAuth, email/password), realtime subscriptions |
+| oidc-client-ts   | 3.5     | Authorization code flow with PKCE |
 | JSZip            | 3.10.1  | Client-side zip generation for bulk downloads               |
 | qrcode.react     | 4.2.0   | QR codes for album sharing                                  |
 | Lucide React     | 0.575.0 | Icons                                                       |
@@ -137,7 +139,7 @@ The browser never calls a backend service directly. Next.js rewrites proxy every
 | Hibernate          | (via JPA)  | Database mapping, DDL validation               |
 | PostgreSQL driver  | (runtime)  | JDBC connectivity                              |
 | AWS SDK S3         | 2.20.0     | Presigned URLs for uploads and views           |
-| AWS SDK SQS        | 2.20.0     | Job queue messaging                            |
+| SMQ Java SDK       | 1.2.1      | Job queue messaging                            |
 | AWS SDK CloudFront | 2.20.0     | Signed CDN URLs                                |
 | Spring Data Redis  | (via Boot) | Rate limit counters                            |
 | Lombok             | (compile)  | Boilerplate reduction                          |
@@ -154,7 +156,7 @@ The browser never calls a backend service directly. Next.js rewrites proxy every
 | TensorFlow   | 2.20.0         | Inference runtime                             |
 | FastAPI      | 0.132.0        | HTTP API for guest selfie search              |
 | Uvicorn      | 0.41.0         | ASGI server                                   |
-| Boto3        | 1.42.55        | S3 and SQS client                             |
+| Boto3        | 1.42.55        | S3 client                             |
 | psycopg2     | 2.9.11         | Postgres connectivity, pooled                 |
 | Pillow       | (latest)       | Image validation, decompression bomb checks   |
 | SlowAPI      | 0.1.9          | Rate limiting on the search endpoint          |
@@ -168,10 +170,10 @@ The browser never calls a backend service directly. Next.js rewrites proxy every
 | --------------------- | ---------- | ------------------------------------------------ |
 | Vercel                | Vercel     | Frontend hosting                                 |
 | S3                    | AWS        | Photo storage                                    |
-| SQS                   | AWS        | Queue between upload and face processing         |
+| SMQ                   | Alibaba Cloud        | Queue between upload and face processing         |
 | CloudFront            | AWS        | Optional CDN for photo viewing with signed URLs  |
-| PostgreSQL + pgvector | Supabase   | Relational data and vector search                |
-| Supabase Auth         | Supabase   | Google, GitHub, and email/password sign-in       |
+| PostgreSQL + pgvector | PostgreSQL | Relational data and vector search                |
+| Casdoor         | External   | Hosted OIDC sign-in       |
 | Redis                 | (any)      | Token bucket rate limiting                       |
 | Turnstile             | Cloudflare | Bot protection on expensive endpoints            |
 | Docker                | -          | Container images for the API and Python services |
@@ -180,27 +182,27 @@ The browser never calls a backend service directly. Next.js rewrites proxy every
 
 ### Frontend
 
-Next.js 16 App Router with React 19, deployed on Vercel. All API calls go through rewrites defined in `next.config.ts`: `/api/*` reaches Spring Boot, `/api/ai/*` reaches FastAPI.
+Next.js 16 App Router with React 19 running in the web container. All API calls go through rewrites defined in `next.config.ts`: `/api/*` reaches Spring Boot, `/api/ai/*` reaches FastAPI.
 
 | Route                         | Auth                     | What it is                                                        |
 | ----------------------------- | ------------------------ | ----------------------------------------------------------------- |
 | `/`                           | No                       | Landing page                                                      |
-| `/login`                      | No (redirects if authed) | Email/password plus Google and GitHub OAuth                       |
-| `/signup`                     | No (redirects if authed) | Registration with email verification                              |
+| `/login`                      | No | Continue to Casdoor                       |
+| `/signup`                     | No | Register through Casdoor                              |
 | `/dashboard`                  | Yes                      | Album list, album creation                                        |
 | `/dashboard/albums/[id]`      | Yes                      | Upload page with drag-and-drop and privacy toggles                |
 | `/dashboard/albums/[id]/view` | Yes                      | Album viewer with face overlays, share modal, QR code, bulk download |
 | `/albums/[id]/guest`          | No                       | Guest page with selfie camera, face search, zip download          |
 
-`useRequireAuth()` checks the Supabase session and bounces unauthenticated users to `/login`. `useRedirectIfAuth()` does the reverse on the login and signup pages.
+`useRequireAuth()` checks the Casdoor session and bounces unauthenticated users to `/login`.
 
 Photos load straight from CloudFront or from S3 presigned URLs. The bucket's CORS rules are applied at API startup to allow `GET` and `PUT` from the frontend origin, so there is no server-side image proxy in the hot path.
 
-When the worker flips a photo's `processed` flag, the album view picks that up over a Supabase Realtime subscription and refreshes on its own.
+The album view polls the API while photos are processing.
 
 ### Backend API
 
-Spring Boot 4 handles album CRUD, photo metadata, presigned URL generation, and SQS dispatch. It runs as a Docker container.
+Spring Boot 4 handles album CRUD, photo metadata, presigned URL generation, and SMQ dispatch. It runs as a Docker container.
 
 ```mermaid
 flowchart TB
@@ -210,22 +212,22 @@ flowchart TB
         Security["SecurityConfig<br>(OAuth2 Resource Server)"]
         RateLimit["RateLimitFilter<br>(Redis + Lua)"]
         S3Service["S3StorageService"]
-        SqsService["SqsService"]
+        SmqService["SmqService"]
         Repos["PhotoRepository<br>SharedAlbumRepository"]
     end
 
     Controller -->|"Generate URLs"| S3Service
-    Controller -->|"Queue photo"| SqsService
+    Controller -->|"Queue photo"| SmqService
     Controller -->|"CRUD operations"| Repos
     Security -->|"Validate JWT"| Controller
     RateLimit -->|"Limit by IP"| Controller
 
     S3Service -->|"Create upload/view URLs"| S3[("AWS S3")]
-    SqsService -->|"Send processing job"| SQS[("AWS SQS")]
-    Repos -->|"Read/write data"| DB[(Supabase<br>PostgreSQL)]
+    SmqService -->|"Send processing job"| SMQ[("Alibaba Cloud SMQ")]
+    Repos -->|"Read/write data"| DB[(PostgreSQL)]
 ```
 
-Every request except the guest endpoints is validated against Supabase's JWKS endpoint using ES256 signed JWTs. The filter chain permits `/api/albums/*/guest/**` and requires a valid token for everything else. CORS allows the frontend origin only.
+Every request except the guest endpoints is validated against Casdoor's JWKS endpoint using RS256 signed JWTs. The filter chain permits `/api/albums/*/guest/**` and requires a valid token for everything else. CORS allows the frontend origin only.
 
 Rate limiting is a Redis token bucket driven by an atomic Lua script, with three buckets per client IP:
 
@@ -257,21 +259,21 @@ Upload size is enforced in three places:
 
 ### Face worker
 
-A long-running Python process that polls SQS for photos to process.
+A long-running Python process that polls SMQ for photos to process.
 
 ```mermaid
 sequenceDiagram
-    participant SQS as SQS
+    participant SMQ as SMQ
     participant Worker as Python worker
     participant DB as PostgreSQL
     participant S3 as S3
 
     loop Polling loop
-        Worker->>SQS: Poll for messages (20s long poll)
-        SQS-->>Worker: Photo job (photoId, storageUrl)
+        Worker->>SMQ: Poll for messages (20s long poll)
+        SMQ-->>Worker: Photo job (photoId, storageUrl)
 
         Worker->>DB: Check the photo still exists
-        alt Still exists
+        alt Exists and is unprocessed
             Worker->>S3: Download photo
             S3-->>Worker: Image data
 
@@ -282,9 +284,9 @@ sequenceDiagram
             end
 
             Worker->>DB: Mark photo processed
-            Worker->>SQS: Delete message
-        else Deleted
-            Note over Worker: Skip processing,<br>message returns to the queue<br>and expires
+            Worker->>SMQ: Delete message
+        else Deleted or already processed
+            Worker->>SMQ: Delete obsolete message
         end
     end
 ```
@@ -332,7 +334,7 @@ Validation happens before any inference: the album ID has to match a UUID regex,
 
 The selfie is written to a temp file for DeepFace and deleted in a `finally` block whatever happens. It is never stored.
 
-Matching uses pgvector's `<=>` cosine distance operator with a default threshold of 0.70 and a cap of 200 results. `FACE_SEARCH_HIGH_RECALL=true` loosens both (0.90 and 500), queries up to three faces from the selfie instead of one, and stops requiring a confident face detection on the selfie, which helps with awkward lighting and angles at the cost of more false positives.
+Matching uses pgvector's `<=>` cosine distance operator with a default threshold of 0.55 and a cap of 200 results. `FACE_SEARCH_HIGH_RECALL=true` loosens both (0.90 and 500), queries up to three faces from the selfie instead of one, and stops requiring a confident face detection on the selfie, which helps with awkward lighting and angles at the cost of more false positives.
 
 An HNSW index on `photo_embeddings.embedding` (`m=16`, `ef_construction=64`) is created at startup if it does not exist, so searches use approximate nearest neighbours rather than a sequential scan.
 
@@ -340,13 +342,15 @@ Connections come from a `SimpleConnectionPool` of 1 to 3. SlowAPI limits the end
 
 ## Database
 
-Supabase PostgreSQL with the pgvector extension.
+PostgreSQL with the pgvector extension.
 
 ```mermaid
 erDiagram
     shared_albums {
         UUID id PK
         VARCHAR title
+        VARCHAR organization
+        VARCHAR event
         VARCHAR host_id
         TIMESTAMP created_at
     }
@@ -370,7 +374,9 @@ erDiagram
     photos ||--o{ photo_embeddings : "has many faces"
 ```
 
-`shared_albums.host_id` is the Supabase Auth user ID taken from the JWT `sub` claim. `created_at` is set by a `@PrePersist` callback.
+`shared_albums.host_id` is the Casdoor user ID taken from the JWT `sub` claim. `created_at` is set by a `@PrePersist` callback.
+
+At API startup, Flyway runs the bundled [initial schema migration](api/src/main/resources/db/migration/V1__initialize_grabpic.sql) before Hibernate validates the schema. Use a PostgreSQL database with pgvector available and a deployment role that can create the extension (or have it provisioned), tables and indexes. Existing unversioned databases are baselined at version 0, then upgraded in place. Existing albums have null organization and event until edited.
 
 `photos.storage_url` is the S3 object key, `albums/{albumId}/{uuid}.jpg`. `access_mode` is `PUBLIC` or `PROTECTED`, and `processed` tracks whether the worker has been through it.
 
@@ -378,27 +384,20 @@ erDiagram
 
 Deletes cascade at the JPA level (`CascadeType.ALL` with `orphanRemoval = true`): removing an album removes its photos, and removing a photo removes its embeddings.
 
-One thing to know if you rebuild the database from scratch: `photos` needs `alter table public.photos replica identity full`. Without it, Realtime cannot evaluate the RLS policy on updates and silently delivers nothing, so the "scanning" badge never clears without a manual reload.
 
 ## Authentication
 
 ```mermaid
 sequenceDiagram
     participant User as Browser
-    participant Supa as Supabase Auth
+    participant Supa as Casdoor
     participant Next as Next.js
     participant SB as Spring Boot
 
-    Note over User,Supa: Login / signup
-    alt Email + password
-        User->>Supa: Sign in
-        Supa-->>User: JWT (access + refresh)
-    else OAuth provider
-        User->>Supa: Sign in via provider
-        Supa-->>User: Redirect to provider
-        User->>Supa: Return with auth code
-        Supa-->>User: JWT (access + refresh)
-    end
+    User->>Supa: Authorize with S256 challenge and state
+    Supa-->>User: Redirect to /auth/callback with code
+    User->>Supa: Exchange code and verifier
+    Supa-->>User: Tokens
 
     Note over User,SB: Authenticated call
     User->>Next: Request albums (with JWT)
@@ -409,7 +408,7 @@ sequenceDiagram
     Next-->>User: Album data
 ```
 
-Supabase Auth handles sign-in for Google, GitHub, and email/password. Spring Security runs as an OAuth2 resource server, pulls public keys from Supabase's JWKS endpoint, and checks the ES256 signature on every request. The identity from `jwt.getSubject()` scopes every album query, so one user cannot read another's data.
+Spring Security validates the Casdoor RS256 signature, issuer, audience and expiry. Album ownership uses the JWT subject.
 
 Guest endpoints are exempted with `.requestMatchers("/api/albums/*/guest/**").permitAll()`.
 
@@ -421,7 +420,7 @@ sequenceDiagram
     participant Next as Next.js
     participant SB as Spring Boot
     participant S3 as S3
-    participant SQS as SQS
+    participant SMQ as SMQ
 
     Host->>Next: Select photos, set privacy
     Host->>Next: Click upload
@@ -445,8 +444,8 @@ sequenceDiagram
     SB->>SB: HeadObject each key
     SB->>SB: Persist photos
 
-    loop Each protected photo
-        SB->>SQS: Queue for processing
+    loop Each uploaded photo
+        SB->>SMQ: Queue for processing
     end
 
     SB-->>Next: Saved
@@ -455,7 +454,7 @@ sequenceDiagram
 
 The browser uploads straight to S3, so file bytes never pass through the backend. Presigned PUTs expire after 15 minutes and are scoped to `content-type: image/jpeg`. Keys follow `albums/{albumId}/{randomUUID}.jpg`.
 
-Protected photos go onto the queue at upload time. Public photos do not, since everyone can see them anyway, but flipping a public photo to protected later enqueues it as long as `processed` is still false.
+Both public and protected photos are queued at upload time. Changing a public photo to protected also queues it if processing is still pending.
 
 ## Guest search
 
@@ -472,7 +471,9 @@ Guest responses deliberately omit face data (`faceCount=0`, empty `faceBoxes`), 
 | Method   | Endpoint                                                         | Description                                                 |
 | -------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | `POST`   | `/api/albums`                                                    | Create an album                                             |
-| `GET`    | `/api/albums`                                                    | List the caller's albums                                    |
+| `GET`    | `/api/albums`                                                    | List the caller's albums, optionally filtering by exact `organization` and/or `event` |
+| `GET` | `/api/albums/{albumId}` | Read the caller's album metadata |
+| `PUT` | `/api/albums/{albumId}` | Replace title, organization and event. Omitted optional fields are cleared. |
 | `DELETE` | `/api/albums/{albumId}`                                          | Delete an album with its photos and embeddings              |
 | `POST`   | `/api/albums/{albumId}/upload-urls`                              | Presigned S3 PUT URLs, max 50, file sizes in the body       |
 | `POST`   | `/api/albums/{albumId}/photos`                                   | Save metadata after upload and queue for processing         |
@@ -505,7 +506,7 @@ The rest of the hardening:
 - Unhandled exceptions become JSON through `@ControllerAdvice`, with stack traces logged and never returned
 - Stack traces, exception details, and binding errors are suppressed in responses (`server.error.include-*=never/false`)
 - The `Server` header is blank (`server.server-header=`)
-- The JWT issuer is checked against the configured Supabase project URL
+- The JWT issuer is checked against the configured Casdoor issuer
 - `RemoteIpValve` with `server.forward-headers-strategy=NATIVE` prevents `X-Forwarded-For` spoofing
 - The connection pool is capped at 10 connections with a 10-second timeout
 - Tomcat is capped at 100 threads with a 10-second connection timeout
@@ -536,7 +537,7 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 The worker and the search API share one Python image and differ only in start command, so they are deployed as two containers from the same Dockerfile. TensorFlow and OpenCV make them a poor fit for serverless: the models are large and the process wants to stay warm.
 
-The backend originally ran on AWS App Runner with the Python services on an EC2 instance. Compute has since moved to self-hosted containers behind a Cloudflare Tunnel, which cut the bill from about $85/month to about $1. S3 and SQS stayed on AWS. See [MIGRATION.md](MIGRATION.md) for the details.
+The backend originally ran on AWS App Runner with the Python services on an EC2 instance. Compute has since moved to self-hosted containers behind a Cloudflare Tunnel, which cut the bill from about $85/month to about $1. That migration kept S3 and SQS on AWS. The current photo queue uses Alibaba Cloud SMQ. See [MIGRATION.md](MIGRATION.md) for the details.
 
 ## Project layout
 
@@ -565,7 +566,7 @@ grab-pic/
 │   │   └── ui/                      # shadcn/ui primitives
 │   ├── lib/
 │   │   ├── api.ts                   # Fetch wrapper that injects the JWT
-│   │   ├── supabase.ts              # Supabase client
+│   │   ├── auth.ts                  # OIDC client
 │   │   ├── download.ts              # Image download helper
 │   │   ├── useRequireAuth.ts        # Auth guard hooks
 │   │   └── utils.ts                 # Tailwind class merge
@@ -592,14 +593,14 @@ grab-pic/
 │   │   ├── repository/
 │   │   └── service/
 │   │       ├── S3StorageService.java            # Presigned and signed URLs, CORS, lifecycle
-│   │       ├── SqsService.java
+│   │       ├── SmqService.java
 │   │       └── TurnstileService.java
 │   ├── src/main/resources/application.properties
 │   ├── Dockerfile
 │   └── pom.xml
 │
 ├── ai-face-worker/                  # Python services
-│   ├── main.py                      # SQS worker
+│   ├── main.py                      # SMQ worker
 │   ├── api.py                       # FastAPI search endpoint
 │   ├── Dockerfile
 │   └── requirements.txt
@@ -610,7 +611,7 @@ grab-pic/
 
 ## Running it locally
 
-You need Node 20+, Java 21, Maven 3.9+, Python 3.10+, a Postgres database with pgvector (a Supabase project is easiest), and an AWS account with an S3 bucket and an SQS queue.
+You need Node 20+, Java 21, Maven 3.9+, Python 3.10+, a Postgres database with pgvector, an S3 bucket, and an Alibaba Cloud SMQ queue.
 
 ### Frontend
 
@@ -621,8 +622,8 @@ npm install
 # Create .env.local
 echo 'NEXT_PUBLIC_API_URL=http://localhost:8080' >> .env.local
 echo 'NEXT_PUBLIC_AI_API_URL=http://localhost:5000' >> .env.local
-echo 'NEXT_PUBLIC_SUPABASE_URL=<your-supabase-url>' >> .env.local
-echo 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-supabase-anon-key>' >> .env.local
+echo 'NEXT_PUBLIC_CASDOOR_ISSUER=<your-casdoor-issuer>' >> .env.local
+echo 'NEXT_PUBLIC_CASDOOR_CLIENT_ID=<your-casdoor-client-id>' >> .env.local
 echo 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=<your-turnstile-site-key>' >> .env.local
 # Optional: let the guest page accept a file instead of opening the camera
 echo 'NEXT_PUBLIC_DEMO_SELFIE_UPLOAD=false' >> .env.local
@@ -643,9 +644,13 @@ export AWS_REGION=us-east-2
 export AWS_ACCESS_KEY_ID=<your-aws-access-key>
 export AWS_SECRET_ACCESS_KEY=<your-aws-secret-key>
 export AWS_BUCKET_NAME=<your-bucket>
-export AWS_SQS_URL=<your-sqs-queue-url>
-export SUPABASE_VERIFY=<your-supabase-jwks-url>
-export SUPABASE_JWT_ISSUER=<your-supabase-jwt-issuer-url>
+export SMQ_ENDPOINT=<smq-https-service-endpoint>
+export SMQ_QUEUE_NAME=<photo-processing-queue-name>
+export SMQ_ACCESS_KEY_ID=<ram-access-key-id>
+export SMQ_ACCESS_KEY_SECRET=<ram-access-key-secret>
+export CASDOOR_JWKS_URI=<your-casdoor-jwks-url>
+export CASDOOR_ISSUER=<your-casdoor-issuer>
+export CASDOOR_CLIENT_ID=<your-casdoor-client-id>
 export CORS_ALLOWED_ORIGINS=http://localhost:3000
 export REDIS_URL=redis://localhost:6379
 # Optional: leave TURNSTILE_SECRET blank locally and all requests pass the bot check
@@ -672,7 +677,10 @@ pip install -r requirements.txt
 
 cat > .env << EOF
 AWS_REGION=us-east-2
-SQS_QUEUE_URL=<your-sqs-queue-url>
+SMQ_ENDPOINT=<smq-https-service-endpoint>
+SMQ_QUEUE_NAME=<photo-processing-queue-name>
+SMQ_ACCESS_KEY_ID=<ram-access-key-id>
+SMQ_ACCESS_KEY_SECRET=<ram-access-key-secret>
 AWS_BUCKET_NAME=<your-bucket>
 DB_HOST=<postgres-host>
 DB_NAME=postgres
@@ -684,7 +692,7 @@ ALLOWED_ORIGINS=http://localhost:3000
 TURNSTILE_SECRET=<your-turnstile-secret>
 TURNSTILE_ALLOWED_HOSTNAMES=grab-pic.vercel.app,localhost
 # Optional: search tuning
-FACE_SEARCH_MATCH_THRESHOLD=0.70
+FACE_SEARCH_MATCH_THRESHOLD=0.55
 FACE_SEARCH_MAX_RESULTS=200
 FACE_SEARCH_HIGH_RECALL=false
 FACE_SEARCH_QUERY_MAX_FACES=1
@@ -705,8 +713,8 @@ python api.py             # the search API, http://localhost:5000
 | -------------------------------------- | --------------------------------------------------------------------------- |
 | `NEXT_PUBLIC_API_URL`                  | Spring Boot base URL, no `/api` suffix and no trailing slash                |
 | `NEXT_PUBLIC_AI_API_URL`               | FastAPI base URL, same rule                                                 |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL                                                        |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon/public key                                                    |
+| `NEXT_PUBLIC_CASDOOR_ISSUER`             | Casdoor issuer                                                        |
+| `NEXT_PUBLIC_CASDOOR_CLIENT_ID` | Casdoor public client ID                                                    |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | Turnstile site key                                                          |
 | `NEXT_PUBLIC_DEMO_SELFIE_UPLOAD`       | Optional, `true` to accept a file instead of opening the camera             |
 | `IMAGE_PROXY_ALLOWED_HOSTS`            | Optional host allowlist for the same-origin download proxy (default `amazonaws.com,cloudfront.net,sslip.io,localhost,127.0.0.1`) |
@@ -720,13 +728,16 @@ python api.py             # the search API, http://localhost:5000
 | `DB_USERNAME`                   | Database username                                        |
 | `DB_PASSWORD`                   | Database password                                        |
 | `DDL_AUTO`                      | Hibernate DDL mode, default `validate`                   |
-| `AWS_REGION`                    | Region for S3, SQS, and CloudFront                       |
-| `AWS_ACCESS_KEY_ID`             | Access key for S3 and SQS                                |
+| `AWS_REGION`                    | Region for S3 and CloudFront                       |
+| `AWS_ACCESS_KEY_ID`             | Access key for S3                                |
 | `AWS_SECRET_ACCESS_KEY`         | Secret access key                                        |
 | `AWS_BUCKET_NAME`               | S3 bucket                                                |
-| `AWS_SQS_URL`                   | SQS queue URL                                            |
-| `SUPABASE_VERIFY`               | Supabase JWKS URL                                        |
-| `SUPABASE_JWT_ISSUER`           | Expected JWT issuer                                      |
+| `SMQ_ENDPOINT` | SMQ HTTPS service endpoint |
+| `SMQ_QUEUE_NAME` | Photo processing queue name |
+| `SMQ_ACCESS_KEY_ID` | RAM access key ID |
+| `SMQ_ACCESS_KEY_SECRET` | RAM access key secret |
+| `CASDOOR_JWKS_URI`               | Casdoor JWKS URL                                        |
+| `CASDOOR_ISSUER`           | Expected JWT issuer                                      |
 | `CORS_ALLOWED_ORIGINS`          | Comma-separated origins                                  |
 | `REDIS_URL`                     | Redis URL, default `redis://localhost:6379`              |
 | `REDIS_SSL`                     | Enable TLS to Redis, default false                       |
@@ -741,9 +752,12 @@ python api.py             # the search API, http://localhost:5000
 | Variable                               | Description                                                          |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `AWS_REGION`                           | AWS region                                                            |
-| `AWS_ACCESS_KEY_ID`                    | Access key for S3 and SQS                                             |
+| `AWS_ACCESS_KEY_ID`                    | Access key for S3                                             |
 | `AWS_SECRET_ACCESS_KEY`                | Secret access key                                                     |
-| `SQS_QUEUE_URL`                        | SQS queue URL                                                         |
+| `SMQ_ENDPOINT` | SMQ HTTPS service endpoint |
+| `SMQ_QUEUE_NAME` | Photo processing queue name |
+| `SMQ_ACCESS_KEY_ID` | RAM access key ID |
+| `SMQ_ACCESS_KEY_SECRET` | RAM access key secret |
 | `AWS_BUCKET_NAME`                      | S3 bucket                                                             |
 | `DB_HOST`                              | Postgres host                                                         |
 | `DB_NAME`                              | Database name                                                         |
@@ -753,7 +767,7 @@ python api.py             # the search API, http://localhost:5000
 | `ALLOWED_ORIGINS`                      | Comma-separated CORS origins for FastAPI                              |
 | `TURNSTILE_SECRET`                     | Turnstile secret key for guest search                                 |
 | `TURNSTILE_ALLOWED_HOSTNAMES`          | Optional hostname allowlist                                           |
-| `FACE_SEARCH_MATCH_THRESHOLD`          | Cosine distance threshold, default 0.70 (0.90 in high-recall mode)    |
+| `FACE_SEARCH_MATCH_THRESHOLD`          | Cosine distance threshold, default 0.55 (0.90 in high-recall mode)    |
 | `FACE_SEARCH_MAX_RESULTS`              | Result cap, default 200 (500 in high-recall mode)                     |
 | `FACE_SEARCH_HIGH_RECALL`              | Optional, `true` trades precision for recall                          |
 | `FACE_SEARCH_QUERY_MAX_FACES`          | Selfie faces to query and merge, default 1 (3 in high-recall mode)    |

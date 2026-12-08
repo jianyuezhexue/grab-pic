@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
+import Toast from "tdesign-mobile-react/es/toast";
+import "tdesign-mobile-react/es/toast/style/index.css";
 import { Button } from "@/components/ui/button";
 import {
 	Lock,
@@ -24,7 +26,6 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { apiFetch } from "@/lib/api";
-import { supabase } from "@/lib/supabase";
 import { useRequireAuth } from "@/lib/useRequireAuth";
 import JSZip from "jszip";
 import { fetchImageAsBlob, downloadImage } from "@/lib/download";
@@ -59,53 +60,29 @@ export default function AlbumViewPage() {
 	const [isDownloadingZip, setIsDownloadingZip] = useState(false);
 
 	useEffect(() => {
-		const fetchPhotos = async () => {
+		if (!albumId || !isAuthenticated) return;
+		const controller = new AbortController();
+		let timer: ReturnType<typeof setTimeout>;
+		async function refresh() {
 			try {
-				const response = await apiFetch(`/api/albums/${albumId}/photos`);
-				if (!response.ok) throw new Error("Failed to fetch photos");
-				const data = await response.json();
+				const response = await apiFetch(`/api/albums/${albumId}/photos`, { signal: controller.signal });
+				if (!response.ok) throw new Error();
+				const data: Photo[] = await response.json();
+				if (controller.signal.aborted) return;
 				setPhotos(data);
-			} catch (error) {
-				console.error("Error loading album:", error);
+				if (data.some(photo => !photo.processed)) timer = setTimeout(refresh, 5000);
+			} catch {
+				if (!controller.signal.aborted) {
+					Toast.error("照片加载失败，请重试。");
+					timer = setTimeout(refresh, 15000);
+				}
 			} finally {
-				setIsLoading(false);
+				if (!controller.signal.aborted) setIsLoading(false);
 			}
-		};
-
-		if (albumId) fetchPhotos();
-
-		const channel = supabase
-			.channel(`album-updates-${albumId}`)
-			.on(
-				"postgres_changes",
-				{
-					event: "UPDATE",
-					schema: "public",
-					table: "photos",
-					filter: `album_id=eq.${albumId}`,
-				},
-				(payload) => {
-					const updatedPhotoId = payload.new.id;
-					const isNowProcessed = payload.new.processed;
-					const isNowPublic = payload.new.access_mode === "PUBLIC";
-
-					setPhotos((currentPhotos) =>
-						currentPhotos.map((photo) =>
-							photo.id === updatedPhotoId
-								? { ...photo, processed: isNowProcessed, isPublic: isNowPublic }
-								: photo,
-						),
-					);
-
-					if (isNowProcessed) fetchPhotos();
-				},
-			)
-			.subscribe();
-
-		return () => {
-			supabase.removeChannel(channel);
-		};
-	}, [albumId]);
+		}
+		void refresh();
+		return () => { controller.abort(); clearTimeout(timer); };
+	}, [albumId, isAuthenticated]);
 
 	const handleShareClick = () => {
 		setIsShareModalOpen(true);
@@ -130,9 +107,8 @@ export default function AlbumViewPage() {
 	const handleDeleteSelected = async () => {
 		if (selectedPhotoIds.length === 0) return;
 		const count = selectedPhotoIds.length;
-		const photoWord = count === 1 ? "photo" : "photos";
 		const confirmDelete = window.confirm(
-			`Permanently delete ${count} ${photoWord}?\n\nThis cannot be undone.`,
+			`永久删除 ${count} 张照片？此操作无法撤销。`,
 		);
 		if (!confirmDelete) return;
 
@@ -147,7 +123,7 @@ export default function AlbumViewPage() {
 			setIsSelectionMode(false);
 		} catch (error) {
 			console.error("Batch delete failed:", error);
-			alert("Failed to delete some photos.");
+			Toast.error("部分照片删除失败。");
 		}
 	};
 
@@ -189,7 +165,7 @@ export default function AlbumViewPage() {
 			URL.revokeObjectURL(url);
 		} catch (error) {
 			console.error("Zip download failed:", error);
-			alert("Failed to download photos as zip.");
+			Toast.error("照片打包下载失败。");
 		} finally {
 			setIsDownloadingZip(false);
 		}
@@ -199,10 +175,9 @@ export default function AlbumViewPage() {
 		if (selectedPhotoIds.length === 0) return;
 
 		const count = selectedPhotoIds.length;
-		const photoWord = count === 1 ? "photo" : "photos";
 		const message = makePublic
-			? `Make ${count} ${photoWord} public?\n\nPublic photos are visible to anyone with the album link.`
-			: `Make ${count} ${photoWord} protected?\n\nProtected photos are only shown to the people in them, matched by facial recognition.\n\nAnything switched over from public gets queued for scanning if it has not been scanned yet.`;
+			? `将 ${count} 张照片 设为公开？持有相册链接的人都能查看。`
+			: `将 ${count} 张照片 设为受保护？访客可通过自拍匹配查看，尚未扫描的照片将加入扫描队列。`;
 		const confirmToggle = window.confirm(message);
 		if (!confirmToggle) return;
 
@@ -222,7 +197,7 @@ export default function AlbumViewPage() {
 			setIsSelectionMode(false);
 		} catch (error) {
 			console.error("Batch privacy toggle failed:", error);
-			alert("Failed to update privacy settings.");
+			Toast.error("更新照片可见范围失败。");
 		}
 	};
 
@@ -245,12 +220,13 @@ export default function AlbumViewPage() {
 			}
 		} catch (error) {
 			console.error("Privacy toggle failed:", error);
+			Toast.error("更新照片可见范围失败。");
 		}
 	};
 
 	const handleDeleteAlbum = async () => {
 		const confirmDelete = window.confirm(
-			"WARNING: Are you sure you want to permanently delete this ENTIRE album and all its photos? This cannot be undone.",
+			"确定永久删除整个相册及其中的所有照片吗？此操作无法撤销。",
 		);
 		if (!confirmDelete) return;
 
@@ -261,7 +237,7 @@ export default function AlbumViewPage() {
 			if (res.ok) {
 				router.push("/dashboard");
 			} else {
-				alert("Failed to delete album from the server.");
+				Toast.error("相册删除失败。");
 			}
 		} catch (error) {
 			console.error("Delete album failed:", error);
@@ -274,14 +250,14 @@ export default function AlbumViewPage() {
 			await downloadImage(selectedPhoto.viewUrl, `grabpic-${selectedPhoto.id}.jpg`);
 		} catch (error) {
 			console.error("Single photo download failed:", error);
-			alert("Failed to download photo.");
+			Toast.error("照片下载失败。");
 		}
 	};
 
 	const handleDeleteSingle = async () => {
 		if (!selectedPhoto) return;
 		const confirmDelete = window.confirm(
-			"Are you sure you want to permanently remove this photo?",
+			"确定永久删除这张照片吗？",
 		);
 		if (!confirmDelete) return;
 
@@ -294,7 +270,7 @@ export default function AlbumViewPage() {
 				setPhotos((prev) => prev.filter((p) => p.id !== selectedPhoto.id));
 				setSelectedPhoto(null);
 			} else {
-				alert("Failed to delete photo from the server.");
+				Toast.error("照片删除失败。");
 			}
 		} catch (error) {
 			console.error("Delete failed:", error);
@@ -317,18 +293,18 @@ export default function AlbumViewPage() {
 					className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
 				>
 					<ArrowLeft className="w-4 h-4" />
-					Back to Dashboard
+					返回我的相册
 				</button>
 
 				<div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
 					<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 p-6">
 						<div>
 							<h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-								Album Gallery
+								相册照片
 							</h1>
 							<p className="text-zinc-500 mt-1">
-								Viewing as Host · {photos.length}{" "}
-								{photos.length === 1 ? "photo" : "photos"}
+								相册管理 · {photos.length}{" "}
+								张照片
 							</p>
 						</div>
 
@@ -339,25 +315,25 @@ export default function AlbumViewPage() {
 									variant="outline"
 									disabled={photos.length === 0}
 								>
-									<CheckSquare className="w-4 h-4 mr-2" /> Select
+									<CheckSquare className="w-4 h-4 mr-2" /> 选择
 								</Button>
 								<Button
 									onClick={() => router.push(`/dashboard/albums/${albumId}`)}
 									variant="outline"
 								>
-									<UploadCloud className="w-4 h-4 mr-2" /> Add More
+									<UploadCloud className="w-4 h-4 mr-2" /> 继续添加
 								</Button>
 								<Button
 									onClick={handleShareClick}
 									className="bg-violet-600 hover:bg-violet-700 text-white"
 								>
-									<Share2 className="w-4 h-4 mr-2" /> Share
+									<Share2 className="w-4 h-4 mr-2" /> 分享
 								</Button>
 								<Button
 									onClick={handleDeleteAlbum}
 									variant="outline"
 									className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 px-3"
-									title="Delete Entire Album"
+									title="删除整个相册"
 								>
 									<Trash2 className="w-4 h-4" />
 								</Button>
@@ -370,13 +346,13 @@ export default function AlbumViewPage() {
 							<div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
 								<div className="flex items-center gap-3">
 									<span className="text-sm font-bold text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900 px-3 py-1 rounded-full">
-										{selectedPhotoIds.length} selected
+										{selectedPhotoIds.length} 张已选
 									</span>
 									<Button onClick={handleSelectAll} variant="outline" size="sm">
 										<SquareCheckBig className="w-4 h-4 mr-2" />
 										{selectedPhotoIds.length === photos.length
-											? "Deselect All"
-											: "Select All"}
+											? "取消全选"
+											: "全选"}
 									</Button>
 								</div>
 
@@ -392,25 +368,25 @@ export default function AlbumViewPage() {
 										) : (
 											<Download className="w-4 h-4 mr-2" />
 										)}
-										{isDownloadingZip ? "Zipping..." : "Download"}
+										{isDownloadingZip ? "正在打包…" : "下载"}
 									</Button>
 									<Button
 										onClick={() => handleTogglePrivacySelected(true)}
 										variant="outline"
 										size="sm"
 										disabled={selectedPhotoIds.length === 0}
-										title="Visible to anyone with the album link"
+										title="持有相册链接的人都能查看"
 									>
-										<Globe className="w-4 h-4 mr-2" /> Make Public
+										<Globe className="w-4 h-4 mr-2" /> 设为公开
 									</Button>
 									<Button
 										onClick={() => handleTogglePrivacySelected(false)}
 										variant="outline"
 										size="sm"
 										disabled={selectedPhotoIds.length === 0}
-										title="Only shown to matched faces via facial recognition"
+										title="人脸匹配后可查看"
 									>
-										<Lock className="w-4 h-4 mr-2" /> Make Protected
+										<Lock className="w-4 h-4 mr-2" /> 设为受保护
 									</Button>
 									<Button
 										onClick={handleDeleteSelected}
@@ -419,7 +395,7 @@ export default function AlbumViewPage() {
 										disabled={selectedPhotoIds.length === 0}
 										className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300"
 									>
-										<Trash2 className="w-4 h-4 mr-2" /> Delete
+										<Trash2 className="w-4 h-4 mr-2" /> 删除
 									</Button>
 								</div>
 
@@ -432,7 +408,7 @@ export default function AlbumViewPage() {
 									size="sm"
 									className="text-zinc-500 hover:text-zinc-700 shrink-0"
 								>
-									<X className="w-4 h-4 mr-1.5" /> Done
+									<X className="w-4 h-4 mr-1.5" /> 完成
 								</Button>
 							</div>
 						</div>
@@ -441,7 +417,7 @@ export default function AlbumViewPage() {
 
 				{photos.length === 0 ? (
 					<div className="text-center py-20 text-zinc-500">
-						No photos found. Upload some to get started!
+						相册里还没有照片，上传几张试试吧。
 					</div>
 				) : (
 					<div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
@@ -461,7 +437,7 @@ export default function AlbumViewPage() {
 							>
 								<Image
 									src={photo.viewUrl}
-									alt="Album Photo"
+									alt="相册照片"
 									fill
 									className="object-cover transition-transform duration-500 group-hover:scale-105"
 									unoptimized
@@ -494,14 +470,14 @@ export default function AlbumViewPage() {
 										) : (
 											<Lock className="w-3 h-3" />
 										)}
-										{photo.isPublic ? "Public" : "Protected"}
+										{photo.isPublic ? "公开" : "受保护"}
 									</span>
 								</div>
 
 								<div className="absolute bottom-2 right-2 left-2 flex justify-center">
 									{!photo.processed && !photo.isPublic ? (
 										<span className="flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[10px] font-bold bg-amber-500/90 text-white backdrop-blur-md shadow-sm border border-amber-400">
-											<Loader2 className="w-3 h-3 animate-spin" /> Scanning...
+											<Loader2 className="w-3 h-3 animate-spin" /> 正在扫描…
 										</span>
 									) : (
 										photo.processed && (
@@ -518,8 +494,8 @@ export default function AlbumViewPage() {
 												className="flex items-center gap-1.5 py-1 px-3 rounded-full text-[10px] font-bold bg-violet-600 text-white hover:bg-violet-700 transition-colors shadow-lg border border-violet-400"
 											>
 												<UserSearch className="w-3 h-3" />
-												Scanned ({photo.faceCount || 0}{" "}
-												{photo.faceCount === 1 ? "Person" : "People"})
+												已扫描（{photo.faceCount || 0}{" "}
+												人）
 											</button>
 										)
 									)}
@@ -545,11 +521,10 @@ export default function AlbumViewPage() {
 								<Share2 className="w-6 h-6 text-violet-600 dark:text-violet-400" />
 							</div>
 							<h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-								Share with Guests
+								分享给访客
 							</h3>
 							<p className="text-zinc-500 text-sm">
-								Send this link to your guests so they can take a selfie and find
-								their photos.
+								把链接发给访客，他们就能用自拍查找自己的照片。
 							</p>
 						</div>
 
@@ -563,7 +538,7 @@ export default function AlbumViewPage() {
 								bgColor="#ffffff"
 							/>
 							<p className="text-xs text-zinc-400">
-								Scan with a phone camera to open
+								使用手机相机扫码打开
 							</p>
 						</div>
 
@@ -581,7 +556,7 @@ export default function AlbumViewPage() {
 								) : (
 									<Copy className="w-4 h-4 mr-1.5" />
 								)}
-								{isCopied ? "Copied!" : "Copy Link"}
+								{isCopied ? "已复制" : "复制链接"}
 							</Button>
 						</div>
 					</div>
@@ -594,10 +569,10 @@ export default function AlbumViewPage() {
 						<div className="flex justify-between items-center p-4 sm:p-6 border-b border-zinc-800">
 							<div>
 								<h3 className="text-white font-bold text-lg">
-									Detected faces
+									人脸检测
 								</h3>
 								<p className="text-zinc-400 text-xs mt-0.5">
-									{selectedPhoto.faceCount} found in this photo.
+									{selectedPhoto.faceCount} 张人脸
 								</p>
 							</div>
 
@@ -614,17 +589,17 @@ export default function AlbumViewPage() {
 																				}`}
 									title={
 										selectedPhoto.isPublic
-											? "Currently Public (visible to anyone with the link). Click to protect."
-											: "Currently Protected (only shown to matched faces). Click to make public."
+											? "当前为公开照片，持有链接的人都能查看。点击设为受保护。"
+											: "当前为受保护照片，访客可通过自拍匹配查看。点击设为公开。"
 									}
 								>
 									{selectedPhoto.isPublic ? (
 										<>
-											<Globe className="w-4 h-4 mr-2" /> Public
+											<Globe className="w-4 h-4 mr-2" /> 公开
 										</>
 									) : (
 										<>
-											<Lock className="w-4 h-4 mr-2" /> Protected
+											<Lock className="w-4 h-4 mr-2" /> 受保护
 										</>
 									)}
 								</Button>
@@ -636,7 +611,7 @@ export default function AlbumViewPage() {
 									variant="secondary"
 									size="sm"
 									className={`border-zinc-700 transition-colors ${showBoxes ? "bg-violet-950 text-violet-400 hover:bg-violet-900" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-white"}`}
-									title={showBoxes ? "Hide Face Scans" : "Show Face Scans"}
+									title={showBoxes ? "隐藏人脸框" : "显示人脸框"}
 								>
 									{showBoxes ? (
 										<EyeOff className="w-4 h-4" />
@@ -644,7 +619,7 @@ export default function AlbumViewPage() {
 										<Eye className="w-4 h-4" />
 									)}
 									<span className="hidden sm:inline ml-2">
-										{showBoxes ? "Hide Face Scans" : "Show Face Scans"}
+										{showBoxes ? "隐藏人脸框" : "显示人脸框"}
 									</span>
 								</Button>
 
@@ -653,7 +628,7 @@ export default function AlbumViewPage() {
 									variant="secondary"
 									size="sm"
 									className="bg-zinc-800 text-zinc-300 hover:bg-violet-600 hover:text-white border-zinc-700 hover:border-violet-500"
-									title="Download Original Photo"
+									title="下载原图"
 								>
 									<Download className="w-4 h-4" />
 								</Button>
@@ -663,7 +638,7 @@ export default function AlbumViewPage() {
 									variant="secondary"
 									size="sm"
 									className="bg-zinc-800 text-zinc-300 hover:bg-red-600 hover:text-white border-zinc-700 hover:border-red-500"
-									title="Delete Photo"
+									title="删除照片"
 								>
 									<Trash2 className="w-4 h-4" />
 								</Button>
@@ -686,7 +661,7 @@ export default function AlbumViewPage() {
 							<div className="relative inline-block max-w-full max-h-full">
 								<img
 									src={selectedPhoto.viewUrl}
-									alt="Inspection"
+									alt="照片详情"
 									className="max-w-full max-h-[65vh] w-auto h-auto block shadow-2xl rounded-sm"
 									onLoad={(e) => {
 										setImageDims({
@@ -711,7 +686,7 @@ export default function AlbumViewPage() {
 												}}
 											>
 												<span className="absolute -top-6 left-0 bg-violet-600 text-white text-[9px] px-1.5 py-0.5 rounded font-bold uppercase whitespace-nowrap">
-													ID: {idx + 1}
+													编号： {idx + 1}
 												</span>
 											</div>
 										);

@@ -18,6 +18,8 @@ public class SharedAlbum {
 
     @Column(nullable = false)
     private String title;
+    private String organization;
+    private String event;
 
     @Column(nullable = false)
     private String hostId;
