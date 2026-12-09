@@ -1,5 +1,5 @@
 fullnameOverride: grabpic-prod
-deploymentType: RECREATE
+deploymentType: ROLLING
 containerName: api
 appMetrics: false
 replicaCount: 1
@@ -7,7 +7,7 @@ autoscaling:
   enabled: false
 deployment:
   strategy:
-    rolling: {maxSurge: 0, maxUnavailable: 1}
+    rolling: {maxSurge: 1, maxUnavailable: 0}
 # Service targets the web listener in the shared Pod network namespace.
 ContainerPort:
   - name: app
@@ -24,8 +24,8 @@ LivenessProbe:
   port: 8080
   initialDelaySeconds: 120
 resources:
-  requests: {cpu: 200m, memory: 512Mi}
-  limits: {cpu: "1", memory: 1Gi}
+  requests: {cpu: "1", memory: 1Mi}
+  limits: {cpu: "2", memory: 2Gi}
 ingress:
   enabled: true
   className: traefik
@@ -40,7 +40,8 @@ ingress:
       secretName: grabpic-prod-tls
 containers:
   - name: web
-    image: harbor.buildingblock.top/devtron/grabpic-web:casdoor-1
+    image: "harbor.buildingblock.top/devtron/grabpic-web:latest"
+    imagePullPolicy: Always
     env:
       - name: AWS_BUCKET_NAME
         valueFrom:
@@ -56,7 +57,8 @@ containers:
       requests: {cpu: 100m, memory: 192Mi}
       limits: {cpu: "1", memory: 512Mi}
   - name: search
-    image: harbor.buildingblock.top/devtron/grabpic-face:oss-1
+    image: "harbor.buildingblock.top/devtron/grabpic-face:latest"
+    imagePullPolicy: Always
     command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "5000"]
     envFrom:
       - secretRef: {name: grabpic-db-5}
@@ -74,7 +76,8 @@ containers:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}
   - name: worker
-    image: harbor.buildingblock.top/devtron/grabpic-face:oss-1
+    image: "harbor.buildingblock.top/devtron/grabpic-face:latest"
+    imagePullPolicy: Always
     envFrom:
       - secretRef: {name: grabpic-db-5}
       - secretRef: {name: grabpic-storage-5}

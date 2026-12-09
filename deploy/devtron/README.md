@@ -6,14 +6,13 @@
 
 生产节点为 linux/amd64。一次发布需要三个镜像。Devtron 的主构建使用 api/Dockerfile 和 api 上下文生成 API 镜像。Web 从 grab-pic-web 构建，search 和 worker 共用从 ai-face-worker 构建的 Face 镜像。prod-values.yaml 中的 image 字段只指定 Kubernetes 拉取的目标。
 
-在 grabpic 的 Workflow Editor 中编辑 Build Pipeline，在 Post-Build stage 添加 Execute custom task，选择 Shell。让任务使用本次提交的仓库根目录、带 Buildx 的 Docker 和对 Harbor 的 devtron 项目有推送权限的构建凭据。任务脚本如下。
+在 grabpic 的 Workflow Editor 中编辑 Build Pipeline，在 Post-Build stage 添加 Execute custom task，选择 Shell。让任务使用本次提交的仓库根目录、带 Buildx 的 Docker 和对 Harbor 的 devtron 项目有推送权限的构建凭据。在仓库根目录执行：
 
 ```sh
-set -eu
 docker buildx bake -f deploy/devtron/docker-bake.hcl --push
 ```
 
-将此任务的失败视为 CI 失败，成功后才进入自动部署。首次发布时，此步骤负责产生两个附属镜像。后续修改 Web 或 Face 时，为变更的镜像分配新标签，同时更新 docker-bake.hcl 和 prod-values.yaml，以保证 Kubernetes 拉取本次构建的内容。
+将此任务的失败视为 CI 失败，成功后才进入自动部署。Web 和 Face 固定推送到各自的 latest，三个附属容器启动时都会重新拉取。每次发布请选择本次新构建的 API 制品，让 Devtron 滚动替换 Pod。只推送镜像不会更新运行中的 Pod。按顺序构建和发布，避免并行构建覆盖 latest。回退整套应用时，从目标提交重新构建并发布。
 
 ## 生产依赖
 
@@ -37,4 +36,4 @@ Java 和 Python 共用 DB_HOST、DB_PORT 和 DB_NAME，Java 从这三个字段�
 
 Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer 为 https://user.buildingblock.top。回调为 https://grabpic.buildingblock.top/auth/callback。前端使用授权码和 PKCE，Java 校验 RS256 签名、Issuer、有效期和 Audience；前端构建和 API 已内置这组公开值。数据库用令牌的 sub 标识相册主办方。有旧相册时，需核对原 host_id 与 Casdoor 用户的对应关系。
 
-发布前确认域名解析到生产入口。发布后检查四个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。更新采用一个副本，发布期间可能短暂中断。
+发布前确认域名解析到生产入口。发布后检查四个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。滚动更新期间会临时多运行一个 Pod，待新 Pod 就绪后再替换旧 Pod。
