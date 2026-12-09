@@ -33,18 +33,16 @@ interface Photo {
 	processed: boolean;
 }
 
+const photoActionClass = "flex min-h-24 flex-col items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white px-2 text-sm font-semibold hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-600 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700";
+
 export default function GuestWelcomePage() {
 	const params = useParams<{ id: string }>();
 	const albumId = params?.id || "";
 	const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 	const isTurnstileEnabled = Boolean(turnstileSiteKey);
-	const selfieUploadModeFlag =
-		process.env.NEXT_PUBLIC_DEMO_SELFIE_UPLOAD?.toLowerCase() ?? "";
-	const isSelfieUploadMode =
-		selfieUploadModeFlag === "true" ||
-		selfieUploadModeFlag === "1" ||
-		selfieUploadModeFlag === "yes" ||
-		selfieUploadModeFlag === "on";
+	const allowPhotoUpload = process.env.NEXT_PUBLIC_GUEST_PHOTO_UPLOAD !== "false";
+	const uploadRef = useRef<HTMLInputElement>(null);
+	const captureRef = useRef<HTMLInputElement>(null);
 	const aiServiceBaseUrl =
 		process.env.NEXT_PUBLIC_AI_API_URL?.replace(/\/+$/, "") ?? "";
 	const aiSearchEndpoint = aiServiceBaseUrl
@@ -72,7 +70,6 @@ export default function GuestWelcomePage() {
 	const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
 
 	const [isMobile, setIsMobile] = useState(true);
-	const shouldUseFilePicker = isMobile || isSelfieUploadMode;
 	const [isCameraOpen, setIsCameraOpen] = useState(false);
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const streamRef = useRef<MediaStream | null>(null);
@@ -161,7 +158,7 @@ export default function GuestWelcomePage() {
 		}
 	};
 
-	const handleMobileSelfieSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+	const selectPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
 		if (e.target.files && e.target.files[0]) {
 			setSelfie(e.target.files[0]);
 		}
@@ -343,7 +340,7 @@ export default function GuestWelcomePage() {
 							{albumTitle}
 						</h1>
 						<p className="text-zinc-500 mt-3 text-sm leading-relaxed">
-							浏览下方的公开照片，或拍一张自拍，找出受保护照片中有你的那些。
+							浏览公开照片，或用一张正脸照找出相册中有你的照片。
 						</p>
 					</div>
 
@@ -392,55 +389,31 @@ export default function GuestWelcomePage() {
 								<Button
 									variant="ghost"
 									size="sm"
-									onClick={() => {
-										setSelfie(null);
-										if (!isMobile && !isSelfieUploadMode) startDesktopCamera();
-									}}
+									onClick={() => setSelfie(null)}
 									className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
 								>
-									重新拍摄
+									更换照片
 								</Button>
 							</div>
 						) : (
-							<div className="relative group cursor-pointer">
-								{shouldUseFilePicker ? (
-									<input
-										type="file"
-										accept="image/*"
-										{...(!isSelfieUploadMode && isMobile
-											? { capture: "user" as const }
-											: {})}
-										onChange={handleMobileSelfieSelect}
-										className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-									/>
-								) : (
-									<div
-										onClick={startDesktopCamera}
-										className="absolute inset-0 w-full h-full cursor-pointer z-10"
-									/>
-								)}
-
-								<div className="border-2 border-dashed border-violet-200 dark:border-violet-800 rounded-2xl p-8 bg-white dark:bg-zinc-800 group-hover:bg-violet-50 dark:group-hover:bg-violet-950 transition-all flex flex-col items-center justify-center gap-3">
-									<div className="p-3 bg-violet-100 dark:bg-violet-900 rounded-full text-violet-600 dark:text-violet-400">
-										{shouldUseFilePicker ? (
-											<Upload className="w-6 h-6" />
-										) : (
-											<Video className="w-6 h-6" />
-										)}
-									</div>
-									<div className="text-center">
-										<p className="text-sm font-bold text-zinc-700 dark:text-zinc-200">
-											{shouldUseFilePicker
-												? isMobile
-													? "点此上传自拍"
-													: "点击上传自拍"
-												: "点击拍摄自拍"}
-										</p>
-										<p className="text-xs text-zinc-400 mt-1">
-											自拍仅用于本次匹配。
-										</p>
-									</div>
+							<div className="space-y-3">
+								<input hidden ref={captureRef} type="file" accept="image/*" capture="user" onChange={selectPhoto} />
+								<div className={allowPhotoUpload ? "grid grid-cols-2 gap-3" : "grid"}>
+									<button type="button" className={photoActionClass} onClick={() => isMobile ? captureRef.current?.click() : startDesktopCamera()}>
+										<Video aria-hidden className="size-6 text-violet-600 dark:text-violet-400" />
+										拍摄自拍
+									</button>
+									{allowPhotoUpload && (
+										<>
+											<input hidden ref={uploadRef} type="file" accept="image/*" onChange={selectPhoto} />
+											<button type="button" className={photoActionClass} onClick={() => uploadRef.current?.click()}>
+												<Upload aria-hidden className="size-6 text-violet-600 dark:text-violet-400" />
+												上传照片
+											</button>
+										</>
+									)}
 								</div>
+								<p className="text-xs text-zinc-500">正脸照仅用于本次匹配。</p>
 							</div>
 						)}
 

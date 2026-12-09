@@ -626,7 +626,7 @@ echo 'NEXT_PUBLIC_CASDOOR_ISSUER=<your-casdoor-issuer>' >> .env.local
 echo 'NEXT_PUBLIC_CASDOOR_CLIENT_ID=<your-casdoor-client-id>' >> .env.local
 echo 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=<your-turnstile-site-key>' >> .env.local
 # Optional: let the guest page accept a file instead of opening the camera
-echo 'NEXT_PUBLIC_DEMO_SELFIE_UPLOAD=false' >> .env.local
+echo 'NEXT_PUBLIC_GUEST_PHOTO_UPLOAD=true' >> .env.local
 
 npm run dev
 # http://localhost:3000
@@ -716,7 +716,7 @@ python api.py             # the search API, http://localhost:5000
 | `NEXT_PUBLIC_CASDOOR_ISSUER`             | Casdoor issuer                                                        |
 | `NEXT_PUBLIC_CASDOOR_CLIENT_ID` | Casdoor public client ID                                                    |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | Turnstile site key                                                          |
-| `NEXT_PUBLIC_DEMO_SELFIE_UPLOAD`       | Optional, `true` to accept a file instead of opening the camera             |
+| `NEXT_PUBLIC_GUEST_PHOTO_UPLOAD`       | Defaults to `true` to show photo upload alongside selfie capture. Set to `false` for capture only.             |
 | `IMAGE_PROXY_ALLOWED_HOSTS`            | Optional host allowlist for the same-origin download proxy (default `amazonaws.com,cloudfront.net,sslip.io,localhost,127.0.0.1`) |
 
 ### Backend, via environment
