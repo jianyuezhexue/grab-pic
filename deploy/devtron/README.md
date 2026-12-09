@@ -4,13 +4,16 @@
 
 ## 镜像
 
-生产节点为 linux/amd64。API 沿用 Devtron 的 api/Dockerfile 和 api 构建上下文。另两个镜像从同一份源码构建，在仓库根目录运行以下命令。执行前登录可写入 devtron 项目的 Harbor 账号。以下命令会发布镜像。
+生产节点为 linux/amd64。一次发布需要三个镜像。Devtron 的主构建使用 api/Dockerfile 和 api 上下文生成 API 镜像。Web 从 grab-pic-web 构建，search 和 worker 共用从 ai-face-worker 构建的 Face 镜像。prod-values.yaml 中的 image 字段只指定 Kubernetes 拉取的目标。
+
+在 grabpic 的 Workflow Editor 中编辑 Build Pipeline，在 Post-Build stage 添加 Execute custom task，选择 Shell。让任务使用本次提交的仓库根目录、带 Buildx 的 Docker 和对 Harbor 的 devtron 项目有推送权限的构建凭据。任务脚本如下。
 
 ```sh
+set -eu
 docker buildx bake -f deploy/devtron/docker-bake.hcl --push
 ```
 
-后续版本使用新标签并同步更新模板。API 的 prod 流水线启用了自动部署，先准备两个附属镜像和全部必填 Secret，再将对应 API 版本交给流水线。
+将此任务的失败视为 CI 失败，成功后才进入自动部署。首次发布时，此步骤负责产生两个附属镜像。后续修改 Web 或 Face 时，为变更的镜像分配新标签，同时更新 docker-bake.hcl 和 prod-values.yaml，以保证 Kubernetes 拉取本次构建的内容。
 
 ## 生产依赖
 
