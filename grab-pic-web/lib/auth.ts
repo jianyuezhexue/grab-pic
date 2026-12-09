@@ -1,4 +1,4 @@
-import { UserManager, WebStorageStateStore } from "oidc-client-ts";
+import { OidcClient, UserManager, WebStorageStateStore } from "oidc-client-ts";
 import type { User } from "oidc-client-ts";
 
 let instance: UserManager;
@@ -20,6 +20,15 @@ export function auth() {
 export async function currentUser() {
 	const user = await auth().getUser();
 	return user && !user.expired ? user : null;
+}
+
+export async function embeddedSigninRequest(path: string) {
+	const client = new OidcClient(auth().settings);
+	const request = await client.createSigninRequest({
+		state: path,
+		extraQueryParams: { popup: "1", popup_type: "iframe" },
+	});
+	return { url: request.url, state: request.state.id };
 }
 
 export function watchUser(update: (user: User | null) => void) {

@@ -11,6 +11,15 @@ export default function Callback() {
 	useEffect(() => {
 		if (started.current) return;
 		started.current = true;
+		if (window.parent !== window) {
+			const params = new URLSearchParams(window.location.search);
+			window.history.replaceState(null, "", "/auth/callback");
+			window.parent.postMessage({
+				type: "grabpic:signin-callback",
+				data: { code: params.get("code"), error: params.get("error"), state: params.get("state") },
+			}, window.location.origin);
+			return;
+		}
 		void auth().signinRedirectCallback().then(user => {
 			window.location.replace(dashboardPath(user.state));
 		}).catch(() => {
