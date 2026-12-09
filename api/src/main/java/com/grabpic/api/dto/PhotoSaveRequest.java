@@ -6,6 +6,7 @@ import java.util.List;
 
 @Data
 public class PhotoSaveRequest {
+    private String photographerName;
     private List<PhotoItem> photos;
 
     @Data

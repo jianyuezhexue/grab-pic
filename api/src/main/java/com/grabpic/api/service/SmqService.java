@@ -7,12 +7,14 @@ import com.aliyun.mns.model.Message;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
 @Service
-public class SmqService {
+@ConditionalOnProperty(name = "photo.queue.provider", havingValue = "smq", matchIfMissing = true)
+public class SmqService implements PhotoQueue {
     private static final int BATCH_SIZE = 16;
     private final MNSClient client;
     private final CloudQueue queue;
@@ -55,5 +57,4 @@ public class SmqService {
         client.close();
     }
 
-    public record PhotoMessage(String photoId, String storageUrl) {}
 }

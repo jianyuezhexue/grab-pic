@@ -3,13 +3,14 @@ package com.grabpic.api.controller;
 import com.grabpic.api.dto.AlbumCreateRequest;
 import com.grabpic.api.dto.AlbumResponse;
 import com.grabpic.api.dto.PhotoSaveRequest;
+import com.grabpic.api.dto.PhotographerCount;
 import com.grabpic.api.model.AccessMode;
 import com.grabpic.api.model.Photo;
 import com.grabpic.api.model.SharedAlbum;
 import com.grabpic.api.repository.PhotoRepository;
 import com.grabpic.api.repository.SharedAlbumRepository;
 import com.grabpic.api.service.S3StorageService;
-import com.grabpic.api.service.SmqService;
+import com.grabpic.api.service.PhotoQueue;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -31,18 +32,18 @@ public class AlbumController {
     private final S3StorageService s3StorageService;
     private final SharedAlbumRepository albumRepository;
     private final PhotoRepository photoRepository;
-    private final SmqService smqService;
+    private final PhotoQueue photoQueue;
     private final TurnstileService turnstileService;
 
     public AlbumController(S3StorageService s3StorageService,
                            SharedAlbumRepository albumRepository,
                            PhotoRepository photoRepository,
-                           SmqService smqService,
+                           PhotoQueue photoQueue,
                            TurnstileService turnstileService) {
         this.s3StorageService = s3StorageService;
         this.albumRepository = albumRepository;
         this.photoRepository = photoRepository;
-        this.smqService = smqService;
+        this.photoQueue = photoQueue;
         this.turnstileService = turnstileService;
     }
 
@@ -195,11 +196,13 @@ public class AlbumController {
         }
         keysToCleanUp.clear();
 
+        String photographerName = normalize(request.getPhotographerName());
         List<Photo> photosToSave = new ArrayList<>();
 
         for (PhotoSaveRequest.PhotoItem item : request.getPhotos()) {
             Photo photo = new Photo();
             photo.setAlbum(album);
+            if (!photographerName.isEmpty()) photo.setPhotographerName(photographerName);
             photo.setStorageUrl(item.getStorageUrl());
             photo.setAccessMode(item.isPublic() ? AccessMode.PUBLIC : AccessMode.PROTECTED);
             photo.setProcessed(false);
@@ -209,16 +212,26 @@ public class AlbumController {
 
         photoRepository.saveAll(photosToSave);
 
-        List<SmqService.PhotoMessage> photoMessages = photosToSave.stream()
-                .map(p -> new SmqService.PhotoMessage(p.getId().toString(), p.getStorageUrl()))
+        List<PhotoQueue.PhotoMessage> photoMessages = photosToSave.stream()
+                .map(p -> new PhotoQueue.PhotoMessage(p.getId().toString(), p.getStorageUrl()))
                 .toList();
-        smqService.sendPhotosForProcessingBatch(photoMessages);
+        photoQueue.sendPhotosForProcessingBatch(photoMessages);
 
         return ResponseEntity.ok().body("Successfully saved " + photosToSave.size() + " photos.");
     }
 
+    @GetMapping("/{albumId}/photographers")
+    public ResponseEntity<List<PhotographerCount>> getPhotographerCounts(@PathVariable UUID albumId,
+                                                                         @AuthenticationPrincipal Jwt jwt) {
+        if (albumRepository.findByIdAndHostId(albumId, jwt.getSubject()).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(photoRepository.countByPhotographer(albumId));
+    }
+
     @GetMapping("/{albumId}/photos")
     public ResponseEntity<?> getAlbumPhotos(@PathVariable UUID albumId,
+                                            @RequestParam(defaultValue = "") String photographerName,
                                             @AuthenticationPrincipal Jwt jwt) {
 
         Optional<SharedAlbum> albumOpt = albumRepository.findById(albumId);
@@ -227,7 +240,10 @@ public class AlbumController {
             return ResponseEntity.status(403).body("You do not own this album.");
         }
 
-        List<Photo> photos = photoRepository.findByAlbumId(albumId);
+        String author = normalize(photographerName);
+        List<Photo> photos = author.isEmpty()
+                ? photoRepository.findByAlbumId(albumId)
+                : photoRepository.findByAlbumIdAndPhotographerName(albumId, author);
         List<com.grabpic.api.dto.PhotoResponse> response = new ArrayList<>();
 
         for (Photo photo : photos) {
@@ -250,7 +266,8 @@ public class AlbumController {
                     isPublic,
                     photo.isProcessed(),
                     faceCount,
-                    boxes
+                    boxes,
+                    photo.getPhotographerName()
             ));
         }
 
@@ -328,7 +345,8 @@ public class AlbumController {
                         true,
                         photo.isProcessed(),
                         0,
-                        new ArrayList<>()
+                        new ArrayList<>(),
+                        photo.getPhotographerName()
                 ));
             }
         }
@@ -372,7 +390,7 @@ public class AlbumController {
             if (previousMode == AccessMode.PUBLIC
                     && nextMode == AccessMode.PROTECTED
                     && !photo.isProcessed()) {
-                smqService.sendPhotoForProcessing(photo.getId().toString(), photo.getStorageUrl());
+                photoQueue.sendPhotoForProcessing(photo.getId().toString(), photo.getStorageUrl());
             }
 
             return ResponseEntity.ok().body("Privacy updated.");
@@ -409,7 +427,8 @@ public class AlbumController {
                         photo.getAccessMode() == AccessMode.PUBLIC,
                         photo.isProcessed(),
                         0,
-                        new ArrayList<>()
+                        new ArrayList<>(),
+                        photo.getPhotographerName()
                 ));
             }
         }
@@ -426,12 +445,12 @@ public class AlbumController {
         }
 
         List<Photo> albumPhotos = photoRepository.findByAlbumId(albumId);
-        List<SmqService.PhotoMessage> unprocessed = albumPhotos.stream()
+        List<PhotoQueue.PhotoMessage> unprocessed = albumPhotos.stream()
                 .filter(photo -> !photo.isProcessed())
-                .map(photo -> new SmqService.PhotoMessage(photo.getId().toString(), photo.getStorageUrl()))
+                .map(photo -> new PhotoQueue.PhotoMessage(photo.getId().toString(), photo.getStorageUrl()))
                 .toList();
 
-        smqService.sendPhotosForProcessingBatch(unprocessed);
+        photoQueue.sendPhotosForProcessingBatch(unprocessed);
         return ResponseEntity.ok().body(
                 java.util.Map.of(
                         "queued", unprocessed.size(),

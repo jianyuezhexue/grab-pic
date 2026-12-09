@@ -82,10 +82,13 @@ containers:
       - secretRef: {name: grabpic-db-5}
       - secretRef: {name: grabpic-storage-5}
       - secretRef: {name: grabpic-smq-5}
+    env:
+      - {name: PHOTO_QUEUE_PROVIDER, value: smq}
     resources:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}
 EnvVariables:
+  - {name: PHOTO_QUEUE_PROVIDER, value: smq}
   - name: CORS_ALLOWED_ORIGINS
     value: https://grabpic.buildingblock.top
   - name: TURNSTILE_ALLOWED_HOSTNAMES

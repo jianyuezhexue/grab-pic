@@ -33,7 +33,7 @@ interface UploadPhoto {
 }
 
 export default function AlbumUploadPage() {
-	const { isLoading: isAuthLoading, isAuthenticated } = useRequireAuth();
+	const { isLoading: isAuthLoading, isAuthenticated, displayName } = useRequireAuth();
 	const params = useParams<{ id: string }>();
 	const router = useRouter();
 	const albumId = params?.id || "unknown-album";
@@ -184,6 +184,7 @@ export default function AlbumUploadPage() {
 
 			if (successfulPhotos.length > 0) {
 				const payload = {
+					photographerName: displayName || undefined,
 					photos: successfulPhotos.map((p) => ({
 						storageUrl: p.actualS3Key,
 						isPublic: p.isPublic,
@@ -435,6 +436,7 @@ export default function AlbumUploadPage() {
 								unoptimized
 						/>
 					</div>
+					<p className="absolute bottom-5 inset-x-4 text-center text-sm text-white break-all">作者：{displayName || "未署名"}</p>
 				</div>
 			)}
 		</div>

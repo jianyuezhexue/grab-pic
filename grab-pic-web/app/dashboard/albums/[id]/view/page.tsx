@@ -33,6 +33,7 @@ import { fetchImageAsBlob, downloadImage } from "@/lib/download";
 interface Photo {
 	id: string;
 	viewUrl: string;
+	photographerName: string;
 	isPublic: boolean;
 	processed: boolean;
 	faceCount: number;
@@ -46,6 +47,9 @@ export default function AlbumViewPage() {
 	const albumId = params?.id || "";
 
 	const [photos, setPhotos] = useState<Photo[]>([]);
+	const [author, setAuthor] = useState("");
+	const [photographers, setPhotographers] = useState<{ photographerName: string; photoCount: number }[]>([]);
+	const [revision, setRevision] = useState(0);
 	const [isLoading, setIsLoading] = useState(true);
 
 	const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
@@ -65,11 +69,18 @@ export default function AlbumViewPage() {
 		let timer: ReturnType<typeof setTimeout>;
 		async function refresh() {
 			try {
-				const response = await apiFetch(`/api/albums/${albumId}/photos`, { signal: controller.signal });
-				if (!response.ok) throw new Error();
-				const data: Photo[] = await response.json();
+				const base = `/api/albums/${albumId}`;
+				const query = author ? "?" + new URLSearchParams({ photographerName: author }) : "";
+				const options = { signal: controller.signal };
+				const [response, counts] = await Promise.all([
+					apiFetch(`${base}/photos${query}`, options),
+					apiFetch(`${base}/photographers`, options),
+				]);
+				if (!response.ok || !counts.ok) throw new Error();
+				const [data, authors]: [Photo[], typeof photographers] = await Promise.all([response.json(), counts.json()]);
 				if (controller.signal.aborted) return;
 				setPhotos(data);
+				setPhotographers(authors);
 				if (data.some(photo => !photo.processed)) timer = setTimeout(refresh, 5000);
 			} catch {
 				if (!controller.signal.aborted) {
@@ -82,7 +93,7 @@ export default function AlbumViewPage() {
 		}
 		void refresh();
 		return () => { controller.abort(); clearTimeout(timer); };
-	}, [albumId, isAuthenticated]);
+	}, [albumId, isAuthenticated, author, revision]);
 
 	const handleShareClick = () => {
 		setIsShareModalOpen(true);
@@ -114,9 +125,8 @@ export default function AlbumViewPage() {
 
 		try {
 			for (const id of selectedPhotoIds) {
-				await apiFetch(`/api/albums/${albumId}/photos/${id}`, {
-					method: "DELETE",
-				});
+				const response = await apiFetch(`/api/albums/${albumId}/photos/${id}`, { method: "DELETE" });
+				if (!response.ok) throw new Error();
 			}
 			setPhotos((prev) => prev.filter((p) => !selectedPhotoIds.includes(p.id)));
 			setSelectedPhotoIds([]);
@@ -124,6 +134,8 @@ export default function AlbumViewPage() {
 		} catch (error) {
 			console.error("Batch delete failed:", error);
 			Toast.error("部分照片删除失败。");
+		} finally {
+			setRevision(value => value + 1);
 		}
 	};
 
@@ -268,6 +280,7 @@ export default function AlbumViewPage() {
 			);
 			if (res.ok) {
 				setPhotos((prev) => prev.filter((p) => p.id !== selectedPhoto.id));
+				setRevision(value => value + 1);
 				setSelectedPhoto(null);
 			} else {
 				Toast.error("照片删除失败。");
@@ -306,6 +319,27 @@ export default function AlbumViewPage() {
 								相册管理 · {photos.length}{" "}
 								张照片
 							</p>
+							<label className="mt-2 flex items-center gap-2 text-sm">
+								作者
+								<select value={author} className="rounded-md border bg-background px-2 py-1"
+									onChange={event => {
+										setAuthor(event.target.value);
+										setPhotos([]);
+										setSelectedPhotoIds([]);
+										setIsSelectionMode(false);
+										setIsLoading(true);
+									}}>
+									<option value="">全部作者</option>
+									{author && !photographers.some(p => p.photographerName === author) && (
+										<option value={author}>{author} · 0 张</option>
+									)}
+									{photographers.map(p => (
+										<option key={p.photographerName} value={p.photographerName}>
+											{p.photographerName} · {p.photoCount} 张
+										</option>
+									))}
+								</select>
+							</label>
 						</div>
 
 						{!isSelectionMode && (
@@ -417,7 +451,7 @@ export default function AlbumViewPage() {
 
 				{photos.length === 0 ? (
 					<div className="text-center py-20 text-zinc-500">
-						相册里还没有照片，上传几张试试吧。
+						{author ? "该作者在此相册中暂无照片。" : "相册里还没有照片，上传几张试试吧。"}
 					</div>
 				) : (
 					<div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
@@ -572,7 +606,7 @@ export default function AlbumViewPage() {
 									人脸检测
 								</h3>
 								<p className="text-zinc-400 text-xs mt-0.5">
-									{selectedPhoto.faceCount} 张人脸
+									作者：{selectedPhoto.photographerName || "未署名"} · {selectedPhoto.faceCount} 张人脸
 								</p>
 							</div>
 

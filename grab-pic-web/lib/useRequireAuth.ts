@@ -8,11 +8,13 @@ export function useRequireAuth() {
 	const router = useRouter();
 	const pathname = usePathname();
 	const [isLoading, setIsLoading] = useState(true);
+	const [displayName, setDisplayName] = useState("");
 	const [isAuthenticated, setIsAuthenticated] = useState(false);
 
 	useEffect(() => {
 		return watchUser(session => {
 			setIsAuthenticated(!!session);
+			setDisplayName(session?.profile.name?.trim() || "");
 
 			if (!session) {
 				const redirectUrl =
@@ -25,5 +27,5 @@ export function useRequireAuth() {
 		});
 	}, [router, pathname]);
 
-	return { isLoading, isAuthenticated };
+	return { isLoading, isAuthenticated, displayName };
 }

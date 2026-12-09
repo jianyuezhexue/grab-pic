@@ -6,6 +6,7 @@ from mns.account import Account
 from mns.mns_exception import MNSServerException, MNSClientException
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image
 from psycopg2 import pool
 from deepface import DeepFace
@@ -145,7 +146,32 @@ def process_message(message_body):
         if os.path.exists(local_path):
             os.remove(local_path)
 
+def run_local_sqs():
+    client = boto3.client("sqs", endpoint_url=os.environ["SQS_ENDPOINT"], region_name=os.environ["AWS_REGION"])
+    url = os.environ["SQS_QUEUE_URL"]
+    print("Listening for local SQS messages.", flush=True)
+    while True:
+        try:
+            response = client.receive_message(QueueUrl=url, WaitTimeSeconds=20, VisibilityTimeout=600)
+        except (BotoCoreError, ClientError) as error:
+            print(f"SQS receive failed: {error}", flush=True)
+            time.sleep(5)
+            continue
+        for message in response.get("Messages", []):
+            try:
+                process_message(message["Body"])
+                client.delete_message(QueueUrl=url, ReceiptHandle=message["ReceiptHandle"])
+            except Exception as error:
+                print(f"SQS job {message['MessageId']} failed: {error}", flush=True)
+
+
 def main():
+    provider = os.getenv("PHOTO_QUEUE_PROVIDER", "smq").lower()
+    if provider == "local-sqs":
+        return run_local_sqs()
+    if provider != "smq":
+        raise ValueError(f"Unsupported PHOTO_QUEUE_PROVIDER: {provider}")
+
     account = Account(os.environ["SMQ_ENDPOINT"], os.environ["SMQ_ACCESS_KEY_ID"],
                       os.environ["SMQ_ACCESS_KEY_SECRET"])
     queue = account.get_queue(os.environ["SMQ_QUEUE_NAME"])

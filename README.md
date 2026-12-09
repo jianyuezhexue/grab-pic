@@ -644,6 +644,12 @@ export AWS_REGION=us-east-2
 export AWS_ACCESS_KEY_ID=<your-aws-access-key>
 export AWS_SECRET_ACCESS_KEY=<your-aws-secret-key>
 export AWS_BUCKET_NAME=<your-bucket>
+# Production (default for both API and worker): PHOTO_QUEUE_PROVIDER=smq
+# For local ElasticMQ, set these on both processes instead of the SMQ variables:
+# PHOTO_QUEUE_PROVIDER=local-sqs
+# SQS_ENDPOINT=http://127.0.0.1:4566
+# SQS_QUEUE_URL=http://127.0.0.1:4566/000000000000/grabpic
+# Use the local AWS credentials and AWS_REGION for ElasticMQ.
 export SMQ_ENDPOINT=<smq-https-service-endpoint>
 export SMQ_QUEUE_NAME=<photo-processing-queue-name>
 export SMQ_ACCESS_KEY_ID=<ram-access-key-id>

@@ -29,6 +29,7 @@ import { fetchImageAsBlob, downloadImage } from "@/lib/download";
 interface Photo {
 	id: string;
 	viewUrl: string;
+	photographerName?: string;
 	isPublic: boolean;
 	processed: boolean;
 }
@@ -712,7 +713,8 @@ export default function GuestWelcomePage() {
 						/>
 					</div>
 
-					<div className="absolute bottom-5 left-1/2 -translate-x-1/2 text-white/60 text-sm font-medium">
+					<div className="absolute bottom-5 inset-x-4 text-center text-white text-sm font-medium">
+						<span className="mr-3 break-all">作者：{fullScreenPhoto.photographerName || "未署名"}</span>
 						{fullScreenList.findIndex((p) => p.id === fullScreenPhoto.id) + 1} /{" "}
 						{fullScreenList.length}
 					</div>

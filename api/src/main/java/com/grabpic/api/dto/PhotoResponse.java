@@ -18,4 +18,7 @@ public class PhotoResponse {
     private boolean processed;
     private int faceCount;
     private List<String> faceBoxes;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String photographerName;
 }

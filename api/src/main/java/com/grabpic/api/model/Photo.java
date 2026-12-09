@@ -26,6 +26,9 @@ public class Photo {
     @Column(nullable = false)
     private AccessMode accessMode = AccessMode.PROTECTED;
 
+    @Column(name = "photographer_name", nullable = false, columnDefinition = "text")
+    private String photographerName = "未署名";
+
     private boolean processed = false;
 
     @JsonIgnore
