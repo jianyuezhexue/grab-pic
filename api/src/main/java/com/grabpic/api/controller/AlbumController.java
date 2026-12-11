@@ -14,6 +14,7 @@ import com.grabpic.api.service.PhotoQueue;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -95,12 +96,14 @@ public class AlbumController {
 
     private static final int MAX_UPLOAD_BATCH = 50;
     private static final long MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024;
-    private static final long MAX_PHOTOS_PER_USER = 500;
+    @Value("${GRABPIC_HOST_PHOTO_LIMIT:500}")
+    private long hostPhotoLimit;
     private static final int MAX_GUEST_SEARCH_RESULTS_IDS = 500;
-    private static final String QUOTA_MSG =
-            "You have reached the maximum of " + MAX_PHOTOS_PER_USER
+    private String quotaMessage() {
+        return "You have reached the maximum of " + hostPhotoLimit
             + " photos. Please delete old photos to free up space, "
             + "or contact shahir.a@outlook.com for assistance.";
+    }
 
     private static final Pattern VALID_STORAGE_KEY_PATTERN =
             Pattern.compile("^albums/[0-9a-fA-F\\-]{36}/[0-9a-fA-F\\-]{36}\\.jpg$");
@@ -144,10 +147,10 @@ public class AlbumController {
         }
 
         long totalUserPhotos = photoRepository.countByAlbumHostId(jwt.getSubject());
-        if (totalUserPhotos >= MAX_PHOTOS_PER_USER) {
-            return ResponseEntity.badRequest().body(QUOTA_MSG);
+        if (totalUserPhotos >= hostPhotoLimit) {
+            return ResponseEntity.badRequest().body(quotaMessage());
         }
-        int allowed = (int) Math.min(fileSizes.size(), MAX_PHOTOS_PER_USER - totalUserPhotos);
+        int allowed = (int) Math.min(fileSizes.size(), hostPhotoLimit - totalUserPhotos);
         List<Long> allowedSizes = fileSizes.subList(0, allowed);
 
         return ResponseEntity.ok(s3StorageService.generateBatchUploadUrls(albumId, allowedSizes));
@@ -170,10 +173,10 @@ public class AlbumController {
 
         long totalUserPhotos = photoRepository.countByAlbumHostId(jwt.getSubject());
         int incoming = request.getPhotos().size();
-        if (totalUserPhotos + incoming > MAX_PHOTOS_PER_USER) {
+        if (totalUserPhotos + incoming > hostPhotoLimit) {
             return ResponseEntity.badRequest()
                     .body("Cannot save " + incoming + " photos. You already have " + totalUserPhotos
-                            + " of " + MAX_PHOTOS_PER_USER + " allowed. "
+                            + " of " + hostPhotoLimit + " allowed. "
                             + "Please delete old photos or contact shahir.a@outlook.com for assistance.");
         }
 
@@ -292,6 +295,7 @@ public class AlbumController {
             }
 
             s3StorageService.deleteObject(photoOpt.get().getStorageUrl());
+            if (photoOpt.get().getThumbnailKey() != null) s3StorageService.deleteObject(photoOpt.get().getThumbnailKey());
             photoRepository.delete(photoOpt.get());
             return ResponseEntity.ok().body("Photo removed successfully.");
         } catch (Exception e) {
@@ -311,7 +315,8 @@ public class AlbumController {
 
             List<Photo> albumPhotos = photoRepository.findByAlbumId(albumId);
             List<String> s3Keys = albumPhotos.stream()
-                    .map(Photo::getStorageUrl)
+                    .flatMap(p -> java.util.stream.Stream.of(p.getStorageUrl(), p.getThumbnailKey()))
+                    .filter(java.util.Objects::nonNull)
                     .toList();
             s3StorageService.deleteObjects(s3Keys);
 

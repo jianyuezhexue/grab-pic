@@ -2,14 +2,13 @@ import os
 import json
 import signal
 import time
-from mns.account import Account
-from mns.mns_exception import MNSServerException, MNSClientException
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image
 from psycopg2 import pool
-from deepface import DeepFace
+from thumbnails import save_thumbnail
+import tempfile
 from dotenv import load_dotenv
 
 MAX_IMAGE_PIXELS = 25_000_000
@@ -42,7 +41,7 @@ oss_endpoint = os.getenv("OSS_ENDPOINT") or None
 s3 = boto3.client(
     's3',
     region_name=os.getenv("AWS_REGION"),
-    endpoint_url=oss_endpoint,
+    endpoint_url=oss_endpoint or os.getenv("AWS_S3_ENDPOINT"),
     config=Config(signature_version="s3", s3={"addressing_style": "virtual"}) if oss_endpoint else None,
 )
 
@@ -95,9 +94,11 @@ def process_message(message_body):
                 db_pool.putconn(conn)
             return
 
+        thumbnail = save_thumbnail(s3, BUCKET_NAME, storage_url, local_path)
         try:
             signal.signal(signal.SIGALRM, _timeout_handler)
             signal.alarm(DEEPFACE_TIMEOUT_SECS)
+            from deepface import DeepFace
             faces = DeepFace.represent(
                 img_path=local_path, 
                 model_name="GhostFaceNet",
@@ -119,7 +120,7 @@ def process_message(message_body):
         
         try:
             # SMQ can redeliver while another worker is processing the same photo.
-            cur.execute("UPDATE photos SET processed = True WHERE id = %s AND NOT processed", (photo_id,))
+            cur.execute("UPDATE photos SET processed = True, thumbnail_key = %s WHERE id = %s AND NOT processed", (thumbnail, photo_id))
             if cur.rowcount == 0:
                 conn.commit()
                 return
@@ -165,6 +166,41 @@ def run_local_sqs():
                 print(f"SQS job {message['MessageId']} failed: {error}", flush=True)
 
 
+def backfill_thumbnails():
+    # Only completed photos need backfill. New uploads are handled by the queue.
+    after = "00000000-0000-0000-0000-000000000000"
+    failures = 0
+    while True:
+        conn = db_pool.getconn()
+        try:
+            with conn, conn.cursor() as cur:
+                cur.execute("""SELECT id, storage_url FROM photos WHERE processed
+                    AND thumbnail_key IS NULL AND id > %s ORDER BY id LIMIT 30""", (after,))
+                batch = cur.fetchall()
+        finally:
+            db_pool.putconn(conn)
+        if not batch:
+            if failures:
+                raise RuntimeError(f"{failures} thumbnail(s) require another attempt")
+            return
+        for photo_id, key in batch:
+            after = photo_id
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".jpg") as local:
+                    s3.download_file(BUCKET_NAME, key, local.name)
+                    thumb = save_thumbnail(s3, BUCKET_NAME, key, local.name)
+                conn = db_pool.getconn()
+                try:
+                    with conn, conn.cursor() as cur:
+                        cur.execute("UPDATE photos SET thumbnail_key=%s WHERE id=%s AND thumbnail_key IS NULL", (thumb, photo_id))
+                finally:
+                    db_pool.putconn(conn)
+            except Exception as error:
+                failures += 1
+                print(f"Thumbnail failed for {photo_id}: {type(error).__name__}", flush=True)
+            time.sleep(0.25)
+
+
 def main():
     provider = os.getenv("PHOTO_QUEUE_PROVIDER", "smq").lower()
     if provider == "local-sqs":
@@ -172,6 +208,8 @@ def main():
     if provider != "smq":
         raise ValueError(f"Unsupported PHOTO_QUEUE_PROVIDER: {provider}")
 
+    from mns.account import Account
+    from mns.mns_exception import MNSServerException, MNSClientException
     account = Account(os.environ["SMQ_ENDPOINT"], os.environ["SMQ_ACCESS_KEY_ID"],
                       os.environ["SMQ_ACCESS_KEY_SECRET"])
     queue = account.get_queue(os.environ["SMQ_QUEUE_NAME"])
@@ -194,4 +232,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if sys.argv[1:] == ["backfill-thumbnails"]:
+        backfill_thumbnails()
+    else:
+        main()

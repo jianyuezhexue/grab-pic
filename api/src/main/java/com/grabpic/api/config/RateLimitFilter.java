@@ -21,6 +21,11 @@ public class RateLimitFilter implements Filter {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 
+    @org.springframework.beans.factory.annotation.Value("${GRABPIC_SERVICE_KEY:}")
+    private String serviceKey;
+    @org.springframework.beans.factory.annotation.Value("${GRABPIC_SERVICE_READS_PER_MINUTE:6000}")
+    private int serviceReads;
+
     private final StringRedisTemplate redisTemplate;
     private final DefaultRedisScript<Long> tokenBucketScript;
 
@@ -73,7 +78,16 @@ public class RateLimitFilter implements Filter {
         String path = httpReq.getRequestURI();
         String ip = getClientIp(httpReq);
 
-        if (path.contains("/guest/search-results")) {
+        String supplied = httpReq.getHeader("X-GrabPic-Service-Key");
+        boolean service = supplied != null && serviceKey != null && !serviceKey.isEmpty()
+            && java.security.MessageDigest.isEqual(serviceKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                supplied.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (service && path.startsWith("/api/albums")) {
+            if (!tryConsume("rl:followup:albums", serviceReads, serviceReads)) {
+                reject(httpRes, "Album service capacity exceeded.");
+                return;
+            }
+        } else if (path.contains("/guest/search-results")) {
             if (!tryConsume("rl:" + ip + ":guest-search", 5, 5)) {
                 reject(httpRes, "Too many search requests. Please wait a moment.");
                 return;

@@ -1,5 +1,12 @@
 import os
 import re
+import asyncio
+import hmac
+import time
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import asynccontextmanager
+from functools import lru_cache
 import signal
 import tempfile
 import requests
@@ -11,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
-from deepface import DeepFace
+
 from dotenv import load_dotenv
 
 MAX_IMAGE_PIXELS = 25_000_000
@@ -56,7 +63,7 @@ FACE_SEARCH_MATCH_THRESHOLD = max(
 )
 FACE_SEARCH_MAX_RESULTS = max(
     1,
-    _env_int("FACE_SEARCH_MAX_RESULTS", 500 if FACE_SEARCH_HIGH_RECALL else 200),
+    min(500, _env_int("FACE_SEARCH_MAX_RESULTS", 500 if FACE_SEARCH_HIGH_RECALL else 200)),
 )
 FACE_SEARCH_QUERY_MAX_FACES = max(
     1,
@@ -98,7 +105,24 @@ def _get_client_ip(request: Request) -> str:
     return get_remote_address(request)
 
 limiter = Limiter(key_func=_get_client_ip)
-app = FastAPI()
+def warm_model():
+    import numpy as np
+    from deepface import DeepFace
+    DeepFace.represent(np.zeros((160, 160, 3), dtype="uint8"), model_name="GhostFaceNet",
+                       detector_backend="retinaface", enforce_detection=False)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Pay first-inference cost before admitting real users into the bounded queue.
+    await asyncio.get_running_loop().run_in_executor(executor, warm_model)
+    try:
+        yield
+    finally:
+        executor.shutdown(wait=True, cancel_futures=True)
+
+
+app = FastAPI(lifespan=lifespan)
 app.state.limiter = limiter
 
 @app.exception_handler(RateLimitExceeded)
@@ -126,35 +150,16 @@ IMAGE_SIGNATURES = {
     b'RIFF': "image/webp",
 }
 
-db_pool = pool.SimpleConnectionPool(
-    minconn=1,
-    maxconn=3,
-    host=os.getenv("DB_HOST"),
-    database=os.getenv("DB_NAME"),
-    user=os.getenv("DB_USER"),
-    password=os.getenv("DB_PASSWORD"),
-    port=os.getenv("DB_PORT")
-)
-print("[+] Database connection pool initialized (1-3 connections)")
+@lru_cache(maxsize=1)
+def connection_pool():
+    return pool.ThreadedConnectionPool(1, 3, host=os.getenv("DB_HOST"),
+        database=os.getenv("DB_NAME"), user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"), port=os.getenv("DB_PORT"))
 
-def _ensure_vector_index():
-    try:
-        conn = db_pool.getconn()
-        cur = conn.cursor()
-        cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_photo_embeddings_hnsw
-            ON photo_embeddings
-            USING hnsw (embedding vector_cosine_ops)
-            WITH (m = 16, ef_construction = 64);
-        """)
-        conn.commit()
-        cur.close()
-        db_pool.putconn(conn)
-        print("[+] HNSW vector index verified/created on photo_embeddings.embedding")
-    except Exception as e:
-        print(f"[!] Could not create HNSW index (non-fatal): {e}")
-
-_ensure_vector_index()
+# Spawn keeps the model and its signal timeout on the child's main thread.
+executor = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+outstanding = 0
+model_slot = asyncio.Semaphore(1)
 
 def _validate_image_bytes(content: bytes) -> bool:
     if len(content) < 12:
@@ -200,12 +205,27 @@ async def search_faces(
     file: UploadFile = File(...),
     match_threshold: float | None = Form(None, ge=0.35, le=0.65),
 ):
+    return await submit_search(request, album_id, file, match_threshold)
+
+
+@app.post("/service/search")
+async def service_search(request: Request, album_id: str = Form(...), file: UploadFile = File(...),
+                         match_threshold: float | None = Form(None, ge=0.35, le=0.65)):
+    expected = os.getenv("GRABPIC_SERVICE_KEY", "")
+    if not expected or not hmac.compare_digest(request.headers.get("X-GrabPic-Service-Key", "").encode(), expected.encode()):
+        return JSONResponse(content={"error": "Unauthorized service"}, status_code=403)
+    return await limited_service_search(request, album_id, file, match_threshold)
+
+
+@limiter.limit(lambda: os.getenv("GRABPIC_SERVICE_SEARCH_RATE", "60/minute"))
+async def limited_service_search(request: Request, album_id, file, match_threshold):
+    return await submit_search(request, album_id, file, match_threshold)
+
+
+
+async def submit_search(request, album_id, file, match_threshold):
     if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', album_id, re.I):
         return JSONResponse(content={"error": "Invalid album."}, status_code=400)
-
-    turnstile_token = request.headers.get("x-turnstile-token")
-    if not _is_human(turnstile_token, _get_client_ip(request)):
-        return JSONResponse(content={"error": "Bot check failed."}, status_code=403)
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         return JSONResponse(
@@ -213,7 +233,43 @@ async def search_faces(
             status_code=400
         )
 
-    content = await file.read(MAX_FILE_SIZE + 1)
+    global outstanding
+    if outstanding >= 3:
+        return JSONResponse(content={"error": "Search capacity reached"}, status_code=503)
+    outstanding += 1
+    started = time.monotonic()
+    submitted = False
+    acquired = False
+    def release(_):
+        global outstanding
+        outstanding -= 1
+        if acquired:
+            model_slot.release()
+    try:
+        token = request.headers.get("x-turnstile-token")
+        if not await asyncio.to_thread(_is_human, token, _get_client_ip(request)):
+            return JSONResponse(content={"error": "Bot check failed"}, status_code=403)
+        content = await file.read(MAX_FILE_SIZE + 1)
+        if len(content) > MAX_FILE_SIZE:
+            return JSONResponse(content={"error": "File too large"}, status_code=413)
+        queued_at = time.monotonic()
+        try:
+            await asyncio.wait_for(model_slot.acquire(), timeout=20)
+        except asyncio.TimeoutError:
+            return JSONResponse(content={"error": "Search queue timed out"}, status_code=503)
+        acquired = True
+        print(f"search_queue_ms={1000*(time.monotonic()-queued_at):.0f}", flush=True)
+        future = asyncio.get_running_loop().run_in_executor(executor, analyze, album_id, content, match_threshold, started + DEEPFACE_TIMEOUT_SECS)
+        future.add_done_callback(release)
+        submitted = True
+        return await asyncio.shield(future)
+    finally:
+        if not submitted:
+            release(None)
+
+
+def analyze(album_id, content, match_threshold, deadline):
+    from deepface import DeepFace
     if len(content) > MAX_FILE_SIZE:
         return JSONResponse(
             content={"error": "File too large. Maximum selfie size is 5 MB."},
@@ -250,7 +306,11 @@ async def search_faces(
 
         try:
             signal.signal(signal.SIGALRM, _timeout_handler)
-            signal.alarm(DEEPFACE_TIMEOUT_SECS)
+            remaining = int(deadline - time.monotonic())
+            if remaining < 1:
+                raise DeepFaceTimeout("Search deadline elapsed")
+            signal.alarm(remaining)
+            infer_start = time.monotonic()
             faces = DeepFace.represent(
                 img_path=temp_file.name,
                 model_name="GhostFaceNet",
@@ -270,6 +330,7 @@ async def search_faces(
         finally:
             signal.alarm(0)
 
+        print(f"search_inference_ms={1000*(time.monotonic()-infer_start):.0f}", flush=True)
         candidate_faces = [f for f in faces if f.get("embedding") and f.get("face_confidence", 0) > 0]
         if not candidate_faces:
             return JSONResponse(content={"error": "No face detected in selfie. Please try again."}, status_code=400)
@@ -279,6 +340,8 @@ async def search_faces(
             f["embedding"] for f in candidate_faces[:FACE_SEARCH_QUERY_MAX_FACES]
         ]
 
+        query_start = time.monotonic()
+        db_pool = connection_pool()
         conn = db_pool.getconn()
         try:
             cur = conn.cursor()
@@ -292,7 +355,7 @@ async def search_faces(
                   AND NOT COALESCE(pe.box_area @> '{"x":0,"y":0,"left_eye":null,"right_eye":null}'::jsonb, false)
                 GROUP BY p.id
                 HAVING MIN(pe.embedding <=> %s) <= %s
-                ORDER BY best_distance ASC
+                ORDER BY best_distance ASC, p.id ASC LIMIT %s
             """
             best_by_photo_id: dict[str, float] = {}
             for embedding in query_embeddings:
@@ -304,6 +367,7 @@ async def search_faces(
                         album_id,
                         embedding_str,
                         FACE_SEARCH_MATCH_THRESHOLD if match_threshold is None else match_threshold,
+                        FACE_SEARCH_MAX_RESULTS,
                     ),
                 )
                 for photo_id, best_distance in cur.fetchall():
@@ -311,13 +375,14 @@ async def search_faces(
                     if key not in best_by_photo_id or best_distance < best_by_photo_id[key]:
                         best_by_photo_id[key] = best_distance
 
-            results = sorted(best_by_photo_id.items(), key=lambda item: item[1])[
+            results = sorted(best_by_photo_id.items(), key=lambda item: (item[1], item[0]))[
                 :FACE_SEARCH_MAX_RESULTS
             ]
             cur.close()
         finally:
             db_pool.putconn(conn)
 
+        print(f"search_sql_ms={1000*(time.monotonic()-query_start):.0f}", flush=True)
         photo_ids = [photo_id for photo_id, _ in results]
         
         print(f"Guest search complete! Found {len(photo_ids)} matching photos.")

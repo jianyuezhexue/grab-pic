@@ -234,10 +234,12 @@ public class S3StorageService {
                     .map(key -> ObjectIdentifier.builder().key(key).build())
                     .toList();
 
-            s3Client.deleteObjects(DeleteObjectsRequest.builder()
+            for (int i=0; i<identifiers.size(); i+=1000) {
+                s3Client.deleteObjects(DeleteObjectsRequest.builder()
                     .bucket(bucketName)
-                    .delete(Delete.builder().objects(identifiers).quiet(true).build())
+                    .delete(Delete.builder().objects(identifiers.subList(i, Math.min(i+1000, identifiers.size()))).quiet(true).build())
                     .build());
+            }
             log.info("Batch-deleted {} S3 objects.", s3Keys.size());
         } catch (Exception e) {
             log.error("Failed to batch-delete S3 objects: {}", e.getMessage());

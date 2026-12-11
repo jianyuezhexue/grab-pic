@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -37,7 +38,12 @@ public class GlobalExceptionHandler {
                 .body(Map.of("error", "This HTTP method is not supported for the requested endpoint."));
     }
 
-        @ExceptionHandler(Exception.class)
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Void> status(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).build();
+    }
+
+    @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleAll(Exception ex) {
         log.error("Unhandled exception", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)

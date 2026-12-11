@@ -29,6 +29,9 @@ public class Photo {
     @Column(name = "photographer_name", nullable = false, columnDefinition = "text")
     private String photographerName = "未署名";
 
+    @Column(name="thumbnail_key", columnDefinition="text")
+    private String thumbnailKey;
+
     private boolean processed = false;
 
     @JsonIgnore
