@@ -2,7 +2,14 @@ fullnameOverride: grabpic-prod
 deploymentType: ROLLING
 containerName: api
 appMetrics: false
-replicaCount: 1
+replicaCount: 2
+MinReadySeconds: 20
+GracePeriod: 360
+containerSpec:
+  lifecycle:
+    enabled: true
+    preStop:
+      exec: {command: ["sleep", "30"]}
 autoscaling:
   enabled: false
 deployment:
@@ -19,12 +26,14 @@ service:
 ReadinessProbe:
   tcp: true
   port: 8080
+  periodSeconds: 5
+  successThreshold: 2
 LivenessProbe:
   tcp: true
   port: 8080
   initialDelaySeconds: 120
 resources:
-  requests: {cpu: "1", memory: 1Mi}
+  requests: {cpu: "1", memory: 512Mi}
   limits: {cpu: "2", memory: 2Gi}
 ingress:
   enabled: true
@@ -51,7 +60,13 @@ containers:
           secretKeyRef: {name: grabpic-storage-5, key: AWS_REGION}
       - name: IMAGE_PROXY_ALLOWED_HOSTS
         value: "$(AWS_BUCKET_NAME).s3.oss-$(AWS_REGION).aliyuncs.com"
+    lifecycle:
+      preStop:
+        exec: {command: ["sleep", "15"]}
     readinessProbe:
+      periodSeconds: 5
+      timeoutSeconds: 3
+      successThreshold: 2
       httpGet: {path: /login, port: 3000}
     resources:
       requests: {cpu: 100m, memory: 192Mi}
@@ -70,8 +85,14 @@ containers:
           secretKeyRef: {name: grabpic-turnstile-5, key: TURNSTILE_SECRET, optional: true}
       - name: TURNSTILE_ALLOWED_HOSTNAMES
         value: grabpic.buildingblock.top
+    lifecycle:
+      preStop:
+        exec: {command: ["sleep", "30"]}
     readinessProbe:
-      tcpSocket: {port: 5000}
+      httpGet: {path: /openapi.json, port: 5000}
+      periodSeconds: 5
+      timeoutSeconds: 3
+      successThreshold: 2
     resources:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}

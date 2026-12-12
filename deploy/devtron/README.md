@@ -1,6 +1,6 @@
 # GrabPic 生产部署
 
-在 Devtron 应用 grabpic 的 Deployment 4.22.0 模板中使用 prod-values.yaml。发布后 prod 命名空间中应有 1 个 Deployment、1 个 Pod，容器为 api、web、search、worker。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
+在 Devtron 应用 grabpic 的 Deployment 4.22.0 模板中使用 prod-values.yaml。发布后 prod 命名空间中应有 1 个 Deployment、2 个 Pod，每个 Pod 的容器为 api、web、search、worker。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
 
 ## 镜像
 

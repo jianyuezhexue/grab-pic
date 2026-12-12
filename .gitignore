@@ -13,3 +13,4 @@ __pycache__/
 
 # Environment Variables (for later when we add secrets)
 .env
+experimental/
