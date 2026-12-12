@@ -104,7 +104,7 @@ public class UpperSearchController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
     record Seed(UUID photo,UUID garment,UUID ticket) {}
-    record Match(UUID photo,Float[] box,String viewUrl,String previewUrl,UUID ticket) {}
+    record Match(UUID photo,UUID garment,Float[] box,String viewUrl,String previewUrl,UUID ticket) {}
     @PostMapping("/guest/upper/search")
     public List<Match> search(@PathVariable UUID album,@AuthenticationPrincipal Jwt jwt,@RequestBody Seed seed,HttpServletRequest req) {
         checkSearch(album,jwt,req);
@@ -134,7 +134,7 @@ public class UpperSearchController {
     }
     private List<Match> rank(UUID album,String vector,UUID exclude) {
         return db.query("""
-            SELECT * FROM (SELECT DISTINCT ON (p.id) p.id,p.storage_url,e.bbox,p.thumbnail_key,e.embedding <=> ?::vector AS distance
+            SELECT * FROM (SELECT DISTINCT ON (p.id) p.id,p.storage_url,e.bbox,p.thumbnail_key,e.id AS garment,e.embedding <=> ?::vector AS distance
             FROM photo_upper_embeddings e JOIN photos p ON p.id=e.photo_id JOIN shared_albums a ON a.id=p.album_id
             WHERE a.upper_search_enabled AND p.album_id=? AND e.version=1 AND p.id IS DISTINCT FROM ?::uuid
             ORDER BY p.id,distance,e.instance_no) ranked WHERE distance<=? ORDER BY distance,id LIMIT 20
@@ -143,7 +143,7 @@ public class UpperSearchController {
                 redis.opsForValue().set("upper:grant:"+ticket,album+"/"+photo,Duration.ofMinutes(10));
                 String original = storage.generateViewUrl(r.getString(2));
                 String preview = r.getString(4)==null ? original : storage.generateViewUrl(r.getString(4));
-                return new Match(photo,(Float[])r.getArray(3).getArray(),original,preview,ticket);
+                return new Match(photo,r.getObject("garment",UUID.class),(Float[])r.getArray(3).getArray(),original,preview,ticket);
             },vector,album,exclude,1-threshold);
     }
 }

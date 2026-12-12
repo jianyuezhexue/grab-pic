@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Turnstile } from "@marsidev/react-turnstile";
 import Toast from "tdesign-mobile-react/es/toast";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ type Box = [number, number, number, number];
 type Photo = { id: string; viewUrl: string; ticket?: string };
 type Region = { id: string; box: Box };
 type Match = {
+  garment: string;
   photo: string;
   box: Box;
   viewUrl: string;
@@ -133,6 +135,7 @@ export function UpperSearch({
   seed?: Photo;
   owner?: boolean;
 }) {
+  const router = useRouter();
   const [nextSeed, setNextSeed] = useState<Photo>();
   const seed = nextSeed || initialSeed;
   const base = `/api/albums/${album}/guest/upper`;
@@ -320,13 +323,10 @@ export function UpperSearch({
             </div>
             <Button onClick={() => setActive(undefined)}>返回结果</Button>{" "}
             <Button
-              onClick={() =>
-                open({
-                  id: active.photo,
-                  viewUrl: active.viewUrl,
-                  ticket: active.ticket,
-                })
-              }
+              onClick={() => {
+                dialog.current?.close();
+                router.push(`/albums/${album}/guest?${new URLSearchParams({photo: active.photo, garment: active.garment})}`);
+              }}
             >
               从这张照片再找
             </Button>{" "}

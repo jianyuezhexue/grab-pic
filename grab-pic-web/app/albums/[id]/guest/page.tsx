@@ -1,6 +1,6 @@
 "use client";
 import { SearchCrop, type CropHandle } from "@/components/SearchCrop";
-import { UpperSearch } from "@/components/UpperSearch";
+import { AlbumGarmentSearch, GarmentChoices, useGarmentPicker, type GarmentSeed, type GarmentMatch } from "@/components/AlbumGarmentSearch";
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
@@ -36,6 +36,7 @@ interface Photo {
 	isPublic: boolean;
 	processed: boolean;
 	ticket?: string;
+	garment?: string;
 	box?: [number, number, number, number];
 }
 
@@ -78,6 +79,27 @@ export default function GuestWelcomePage() {
 	const [isSearching, setIsSearching] = useState(false);
 
 	const [fullScreenPhoto, setFullScreenPhoto] = useState<Photo | null>(null);
+	const [seed, setSeed] = useState<GarmentSeed | null>(null);
+	const picker = useGarmentPicker(albumId, fullScreenPhoto, upperEnabled);
+
+	useEffect(() => {
+		const url = new URL(window.location.href);
+		const photo = url.searchParams.get("photo");
+		const garment = url.searchParams.get("garment");
+		if (photo && garment) {
+			setMode("upper");
+			setSeed({photo, garment});
+			url.searchParams.delete("photo");
+			url.searchParams.delete("garment");
+			window.history.replaceState(window.history.state, "", url);
+		}
+	}, [albumId]);
+
+	const showGarmentMatches = useCallback((items: GarmentMatch[]) => {
+		setMatchedPhotos(items.map(item => ({...item, id: item.photo, processed: true, isPublic: publicPhotos.some(p => p.id === item.photo)})));
+		if (!items.length) Toast("没有找到相似上装");
+	}, [publicPhotos]);
+
 	const [fullScreenList, setFullScreenList] = useState<Photo[]>([]);
 	const [isGuestSelecting, setIsGuestSelecting] = useState(false);
 	const [guestSelectedIds, setGuestSelectedIds] = useState<string[]>([]);
@@ -205,6 +227,20 @@ export default function GuestWelcomePage() {
 		setFullScreenList(list);
 	};
 
+	const searchFromPhoto = (target: GarmentSeed) => {
+		stopCamera();
+		setFullScreenPhoto(null);
+		setFullScreenList([]);
+		setReferenceFile(null);
+		setCropReady(false);
+		setMode("upper");
+		setMatchedPhotos([]);
+		setIsGuestSelecting(false);
+		setGuestSelectedIds([]);
+		setSeed(target);
+		document.getElementById("tab-upper")?.scrollIntoView({block: "nearest"});
+	};
+
 	const navigateFullScreen = (direction: "prev" | "next") => {
 		if (!fullScreenPhoto) return;
 		const idx = fullScreenList.findIndex((p) => p.id === fullScreenPhoto.id);
@@ -288,9 +324,8 @@ export default function GuestWelcomePage() {
 					method: "POST", body: formData, headers: turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {},
 				});
 				if (!response.ok) throw new Error(await readErrorMessage(response, "服饰搜索失败，请重试"));
-				const items: { photo: string; viewUrl: string; ticket: string; box: Photo["box"] }[] = response.status === 204 ? [] : await response.json();
-				setMatchedPhotos(items.map(item => ({ ...item, id: item.photo, processed: true, isPublic: publicPhotos.some(p => p.id === item.photo) })));
-				if (!items.length) Toast(response.status === 204 ? "框内未识别到上装，请调整范围" : "没有找到相似上装");
+				if (response.status === 204) Toast("框内未识别到上装，请调整范围");
+				else showGarmentMatches(await response.json());
 				return;
 			}
 			formData.append("album_id", albumId);
@@ -394,7 +429,7 @@ export default function GuestWelcomePage() {
 								className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium ${mode === value ? "bg-white text-violet-700 dark:bg-zinc-700 dark:text-violet-200" : "text-zinc-500"}`}
 								onClick={() => {
 									if (mode === value) return;
-									stopCamera(); setMode(value); setReferenceFile(null); setCropReady(false); setMatchedPhotos([]);
+									stopCamera(); setSeed(null); setMode(value); setReferenceFile(null); setCropReady(false); setMatchedPhotos([]);
 									setIsGuestSelecting(false); setGuestSelectedIds([]);
 								}}><Icon size={18}/>{value === "face" ? "人脸识别" : "服饰识别"}</button>;
 						})}
@@ -403,10 +438,13 @@ export default function GuestWelcomePage() {
 					<header>
 						<p className="mb-2 truncate text-sm text-zinc-500">{albumTitle}</p>
 						<h1 className="text-2xl font-semibold tracking-tight">{referenceFile ? "调整搜索范围" : face ? "用人脸找照片" : "用上装找照片"}</h1>
-						<p className="mt-2 text-sm leading-6 text-zinc-500">{referenceFile ? `拖动图片，双指或滑杆缩放，让${face ? "一张清晰的正脸" : "一件完整的上装"}落在框内。` : face ? "拍摄或选择一张清晰的正脸照，在相册中找到自己。" : upperEnabled ? "拍摄或选择一张上装照片，查找穿着相似的照片。" : "此相册暂未开启服饰识别。"}</p>
+						<p className="mt-2 text-sm leading-6 text-zinc-500">{referenceFile ? `拖动图片，双指或滑杆缩放，让${face ? "一张清晰的正脸" : "一件完整的上装"}落在框内。` : seed ? "当前参考来自相册中选定的上装。" : face ? "拍摄或选择一张清晰的正脸照，在相册中找到自己。" : upperEnabled ? "拍摄或选择一张上装照片，查找穿着相似的照片。" : "此相册暂未开启服饰识别。"}</p>
 					</header>
 					{(face || upperEnabled) && <div className="space-y-5">
-						{isCameraOpen && !referenceFile ? (
+						{seed ? <>
+							<AlbumGarmentSearch key={seed.photo + seed.garment + (seed.ticket ?? "")} album={albumId} seed={seed} onMatches={showGarmentMatches}/>
+							<Button variant="outline" onClick={() => setSeed(null)}>更换参考照片</Button>
+						</> : isCameraOpen && !referenceFile ? (
 							<div className="space-y-4">
 								<div className="relative w-full aspect-square rounded-2xl overflow-hidden border-2 border-violet-300 dark:border-violet-700 shadow-lg bg-black">
 									<video
@@ -721,8 +759,11 @@ export default function GuestWelcomePage() {
 
 			{fullScreenPhoto && (
 				<div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center backdrop-blur-sm animate-in fade-in duration-200">
-					{(fullScreenPhoto.isPublic || fullScreenPhoto.ticket) && <div className="absolute top-5 left-5 z-20"><UpperSearch key={fullScreenPhoto.id} album={albumId} seed={fullScreenPhoto}/></div>}
-<button
+					{picker.available && (fullScreenPhoto.isPublic || fullScreenPhoto.ticket) && <div className="absolute top-5 left-5 z-20">
+						{picker.regions ? <span className="rounded bg-black/70 px-3 py-2 text-sm text-white">点选要搜索的上装</span> :
+							<Button variant="outline" disabled={isSearching || picker.busy} onClick={() => picker.choose(searchFromPhoto)}>找相似上装</Button>}
+					</div>}
+					<button
 						onClick={() => setFullScreenPhoto(null)}
 						className="absolute top-5 right-5 p-3 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors z-10"
 					>
@@ -762,6 +803,7 @@ export default function GuestWelcomePage() {
 							alt="全屏查看"
 							className="max-w-full max-h-[80vh] block object-contain rounded-sm shadow-2xl"
 						/>
+							<GarmentChoices regions={picker.regions} onSelect={garment => searchFromPhoto({photo: fullScreenPhoto.id, garment, ticket: fullScreenPhoto.ticket})}/>
 							{fullScreenPhoto.box && <span className="pointer-events-none absolute rounded border-2 border-white outline-2 outline-violet-600" style={{
 								left: fullScreenPhoto.box[0]*100+"%", top: fullScreenPhoto.box[1]*100+"%", width: fullScreenPhoto.box[2]*100+"%", height: fullScreenPhoto.box[3]*100+"%"
 							}}/>}

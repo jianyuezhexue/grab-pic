@@ -1,4 +1,5 @@
 "use client";
+import { GarmentChoices, useGarmentPicker, type GarmentSeed } from "@/components/AlbumGarmentSearch";
 import { UpperSearch, UpperSettings } from "@/components/UpperSearch";
 
 import { useEffect, useState } from "react";
@@ -54,6 +55,11 @@ export default function AlbumViewPage() {
 	const [isLoading, setIsLoading] = useState(true);
 
 	const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
+	const picker = useGarmentPicker(albumId, selectedPhoto);
+	const searchFromPhoto = ({photo, garment}: GarmentSeed) => {
+		setSelectedPhoto(null);
+		router.push(`/albums/${albumId}/guest?${new URLSearchParams({photo, garment})}`);
+	};
 	const [imageDims, setImageDims] = useState({ width: 1, height: 1 });
 	const [showBoxes, setShowBoxes] = useState(false);
 
@@ -604,7 +610,8 @@ export default function AlbumViewPage() {
 					<div className="relative max-w-5xl w-full bg-zinc-900 rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex flex-col max-h-[90vh]">
 						<div className="flex justify-between items-center p-4 sm:p-6 border-b border-zinc-800">
 							<div>
-								<UpperSearch key={selectedPhoto.id} album={albumId} seed={selectedPhoto} owner/>
+								{picker.available && (picker.regions ? <span className="text-sm text-white">点选要搜索的上装</span> :
+									<Button variant="outline" disabled={picker.busy} onClick={() => picker.choose(searchFromPhoto)}>找相似上装</Button>)}
 <h3 className="text-white font-bold text-lg">
 									人脸检测
 								</h3>
@@ -708,7 +715,8 @@ export default function AlbumViewPage() {
 									}}
 								/>
 
-								{showBoxes &&
+								<GarmentChoices regions={picker.regions} onSelect={garment => searchFromPhoto({photo: selectedPhoto.id, garment})}/>
+								{!picker.regions && showBoxes &&
 									selectedPhoto.faceBoxes?.map((boxStr, idx) => {
 										const box = JSON.parse(boxStr);
 										return (
