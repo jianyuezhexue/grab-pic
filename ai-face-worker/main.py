@@ -58,6 +58,23 @@ db_pool = pool.SimpleConnectionPool(
 )
 print("[+] Database connection pool initialized (1-2 connections)")
 
+def ensure_thumbnail(photo_id, key, path):
+    # Serialize publication with deletion and other deliveries for this photo.
+    conn = db_pool.getconn()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT thumbnail_key FROM photos WHERE id=%s FOR UPDATE", (photo_id,))
+            row = cur.fetchone()
+            if row is None:
+                return False
+            if row[0] is None:
+                thumbnail = save_thumbnail(s3, BUCKET_NAME, key, path)
+                cur.execute("UPDATE photos SET thumbnail_key=%s WHERE id=%s", (thumbnail, photo_id))
+            return True
+    finally:
+        db_pool.putconn(conn)
+
+
 def process_message(message_body):
     body = json.loads(message_body)
     photo_id = body['photoId']
@@ -68,8 +85,9 @@ def process_message(message_body):
     conn = db_pool.getconn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT id FROM photos WHERE id = %s AND NOT processed", (photo_id,))
-        if cur.fetchone() is None:
+        cur.execute("SELECT thumbnail_key FROM photos WHERE id = %s AND NOT processed AND inference_timeouts < 3", (photo_id,))
+        row = cur.fetchone()
+        if row is None:
             print(f"    -> Skipping: Photo {photo_id} is missing or already processed.")
             cur.close()
             return
@@ -94,7 +112,8 @@ def process_message(message_body):
                 db_pool.putconn(conn)
             return
 
-        thumbnail = save_thumbnail(s3, BUCKET_NAME, storage_url, local_path)
+        if row[0] is None and not ensure_thumbnail(photo_id, storage_url, local_path):
+            return
         try:
             signal.signal(signal.SIGALRM, _timeout_handler)
             signal.alarm(DEEPFACE_TIMEOUT_SECS)
@@ -107,8 +126,18 @@ def process_message(message_body):
             )
             signal.alarm(0)
         except DeepFaceTimeout:
-            print(f"    -> DeepFace TIMED OUT after {DEEPFACE_TIMEOUT_SECS}s — skipping photo")
-            faces = []
+            conn = db_pool.getconn()
+            try:
+                with conn, conn.cursor() as cur:
+                    cur.execute("""UPDATE photos SET inference_timeouts=inference_timeouts+1
+                        WHERE id=%s AND NOT processed AND inference_timeouts<3 RETURNING inference_timeouts""", (photo_id,))
+                    attempt = cur.fetchone()
+            finally:
+                db_pool.putconn(conn)
+            if attempt and attempt[0] < 3:
+                raise
+            print(f"Inference retries exhausted or job superseded for {photo_id}", flush=True)
+            return
         finally:
             signal.alarm(0)
             
@@ -120,7 +149,7 @@ def process_message(message_body):
         
         try:
             # SMQ can redeliver while another worker is processing the same photo.
-            cur.execute("UPDATE photos SET processed = True, thumbnail_key = %s WHERE id = %s AND NOT processed", (thumbnail, photo_id))
+            cur.execute("UPDATE photos SET processed = True, inference_timeouts = 0 WHERE id = %s AND NOT processed", (photo_id,))
             if cur.rowcount == 0:
                 conn.commit()
                 return
@@ -188,13 +217,7 @@ def backfill_thumbnails():
             try:
                 with tempfile.NamedTemporaryFile(suffix=".jpg") as local:
                     s3.download_file(BUCKET_NAME, key, local.name)
-                    thumb = save_thumbnail(s3, BUCKET_NAME, key, local.name)
-                conn = db_pool.getconn()
-                try:
-                    with conn, conn.cursor() as cur:
-                        cur.execute("UPDATE photos SET thumbnail_key=%s WHERE id=%s AND thumbnail_key IS NULL", (thumb, photo_id))
-                finally:
-                    db_pool.putconn(conn)
+                    ensure_thumbnail(photo_id, key, local.name)
             except Exception as error:
                 failures += 1
                 print(f"Thumbnail failed for {photo_id}: {type(error).__name__}", flush=True)

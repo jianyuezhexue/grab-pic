@@ -206,24 +206,18 @@ public class S3StorageService {
                     .key(s3Key)
                     .build());
             return response.contentLength();
-        } catch (NoSuchKeyException e) {
-            return -1;
-        } catch (Exception e) {
-            log.error("HeadObject failed for {}: {}", s3Key, e.getMessage());
-            return -1;
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) return -1;
+            throw new IllegalStateException("Could not verify photo size", e);
         }
     }
 
     public void deleteObject(String s3Key) {
-        try {
-            s3Client.deleteObject(DeleteObjectRequest.builder()
-                    .bucket(bucketName)
-                    .key(s3Key)
-                    .build());
-            log.info("Deleted S3 object: {}", s3Key);
-        } catch (Exception e) {
-            log.error("Failed to delete S3 object {}: {}", s3Key, e.getMessage());
-        }
+        s3Client.deleteObject(DeleteObjectRequest.builder()
+                .bucket(bucketName)
+                .key(s3Key)
+                .build());
+        log.info("Deleted S3 object: {}", s3Key);
     }
 
     public void deleteObjects(List<String> s3Keys) {
@@ -235,14 +229,15 @@ public class S3StorageService {
                     .toList();
 
             for (int i=0; i<identifiers.size(); i+=1000) {
-                s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                var response = s3Client.deleteObjects(DeleteObjectsRequest.builder()
                     .bucket(bucketName)
                     .delete(Delete.builder().objects(identifiers.subList(i, Math.min(i+1000, identifiers.size()))).quiet(true).build())
                     .build());
+                if (!response.errors().isEmpty()) throw new IllegalStateException("Object storage rejected " + response.errors().size() + " deletions");
             }
             log.info("Batch-deleted {} S3 objects.", s3Keys.size());
         } catch (Exception e) {
-            log.error("Failed to batch-delete S3 objects: {}", e.getMessage());
+            throw new IllegalStateException("Failed to delete album objects", e);
         }
     }
 }

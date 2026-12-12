@@ -10,18 +10,20 @@ import com.grabpic.api.model.SharedAlbum;
 import com.grabpic.api.repository.PhotoRepository;
 import com.grabpic.api.repository.SharedAlbumRepository;
 import com.grabpic.api.service.S3StorageService;
-import com.grabpic.api.service.PhotoQueue;
+import com.grabpic.api.service.PhotoProcessingOutbox;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import com.grabpic.api.service.AlbumUploadService;
+import com.grabpic.api.service.AlbumPhotoQuery;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -33,18 +35,22 @@ public class AlbumController {
     private final S3StorageService s3StorageService;
     private final SharedAlbumRepository albumRepository;
     private final PhotoRepository photoRepository;
-    private final PhotoQueue photoQueue;
+    private final PhotoProcessingOutbox outbox;
+    private final AlbumUploadService uploads;
+    private final AlbumPhotoQuery albumPhotos;
     private final TurnstileService turnstileService;
 
     public AlbumController(S3StorageService s3StorageService,
                            SharedAlbumRepository albumRepository,
                            PhotoRepository photoRepository,
-                           PhotoQueue photoQueue,
+                           PhotoProcessingOutbox outbox, AlbumUploadService uploads, AlbumPhotoQuery albumPhotos,
                            TurnstileService turnstileService) {
         this.s3StorageService = s3StorageService;
         this.albumRepository = albumRepository;
         this.photoRepository = photoRepository;
-        this.photoQueue = photoQueue;
+        this.outbox = outbox;
+        this.uploads = uploads;
+        this.albumPhotos = albumPhotos;
         this.turnstileService = turnstileService;
     }
 
@@ -105,16 +111,6 @@ public class AlbumController {
             + "or contact shahir.a@outlook.com for assistance.";
     }
 
-    private static final Pattern VALID_STORAGE_KEY_PATTERN =
-            Pattern.compile("^albums/[0-9a-fA-F\\-]{36}/[0-9a-fA-F\\-]{36}\\.jpg$");
-
-    private boolean isValidStorageKey(String storageUrl, UUID expectedAlbumId) {
-        if (storageUrl == null || storageUrl.isBlank()) return false;
-        if (!VALID_STORAGE_KEY_PATTERN.matcher(storageUrl).matches()) return false;
-        String expectedPrefix = "albums/" + expectedAlbumId.toString() + "/";
-        return storageUrl.startsWith(expectedPrefix);
-    }
-
     @PostMapping("/{albumId}/upload-urls")
     public ResponseEntity<?> getUploadUrls(
             @PathVariable UUID albumId,
@@ -156,71 +152,15 @@ public class AlbumController {
         return ResponseEntity.ok(s3StorageService.generateBatchUploadUrls(albumId, allowedSizes));
     }
 
-    @PostMapping("/{albumId}/photos")
-    public ResponseEntity<?> saveUploadedPhotos(@PathVariable UUID albumId,
-                                                @RequestBody PhotoSaveRequest request,
-                                                @AuthenticationPrincipal Jwt jwt) {
-
-        Optional<SharedAlbum> albumOpt = albumRepository.findById(albumId);
-        if (albumOpt.isEmpty()) {
-            return ResponseEntity.notFound().build();
+    @PostMapping({"/{albumId}/photos", "/{albumId}/uploads/{batchId}/complete"})
+    public ResponseEntity<?> confirmBatch(@PathVariable UUID albumId, @PathVariable(required=false) UUID batchId,
+            @RequestBody PhotoSaveRequest request, @AuthenticationPrincipal Jwt jwt) {
+        try {
+            int saved = uploads.save(albumId, batchId, jwt.getSubject(), request);
+            return ResponseEntity.ok("Successfully saved " + saved + " photos.");
+        } catch (ResponseStatusException rejected) {
+            return ResponseEntity.status(rejected.getStatusCode()).body(rejected.getReason());
         }
-
-        SharedAlbum album = albumOpt.get();
-        if (!album.getHostId().equals(jwt.getSubject())) {
-            return ResponseEntity.status(403).body("You do not own this album.");
-        }
-
-        long totalUserPhotos = photoRepository.countByAlbumHostId(jwt.getSubject());
-        int incoming = request.getPhotos().size();
-        if (totalUserPhotos + incoming > hostPhotoLimit) {
-            return ResponseEntity.badRequest()
-                    .body("Cannot save " + incoming + " photos. You already have " + totalUserPhotos
-                            + " of " + hostPhotoLimit + " allowed. "
-                            + "Please delete old photos or contact shahir.a@outlook.com for assistance.");
-        }
-
-        List<String> keysToCleanUp = new ArrayList<>();
-        for (PhotoSaveRequest.PhotoItem item : request.getPhotos()) {
-            if (!isValidStorageKey(item.getStorageUrl(), albumId)) {
-                if (!keysToCleanUp.isEmpty()) s3StorageService.deleteObjects(keysToCleanUp);
-                return ResponseEntity.badRequest()
-                        .body("Invalid photo reference detected. Please re-upload your photos.");
-            }
-
-            long objectSize = s3StorageService.getObjectSize(item.getStorageUrl());
-            if (objectSize <= 0 || objectSize > MAX_PHOTO_SIZE_BYTES) {
-                keysToCleanUp.add(item.getStorageUrl());
-                if (!keysToCleanUp.isEmpty()) s3StorageService.deleteObjects(keysToCleanUp);
-                return ResponseEntity.badRequest()
-                        .body("One or more photos failed validation (missing or too large). Maximum size is 10 MB.");
-            }
-            keysToCleanUp.add(item.getStorageUrl());
-        }
-        keysToCleanUp.clear();
-
-        String photographerName = normalize(request.getPhotographerName());
-        List<Photo> photosToSave = new ArrayList<>();
-
-        for (PhotoSaveRequest.PhotoItem item : request.getPhotos()) {
-            Photo photo = new Photo();
-            photo.setAlbum(album);
-            if (!photographerName.isEmpty()) photo.setPhotographerName(photographerName);
-            photo.setStorageUrl(item.getStorageUrl());
-            photo.setAccessMode(item.isPublic() ? AccessMode.PUBLIC : AccessMode.PROTECTED);
-            photo.setProcessed(false);
-
-            photosToSave.add(photo);
-        }
-
-        photoRepository.saveAll(photosToSave);
-
-        List<PhotoQueue.PhotoMessage> photoMessages = photosToSave.stream()
-                .map(p -> new PhotoQueue.PhotoMessage(p.getId().toString(), p.getStorageUrl()))
-                .toList();
-        photoQueue.sendPhotosForProcessingBatch(photoMessages);
-
-        return ResponseEntity.ok().body("Successfully saved " + photosToSave.size() + " photos.");
     }
 
     @GetMapping("/{albumId}/photographers")
@@ -277,18 +217,19 @@ public class AlbumController {
         return ResponseEntity.ok(response);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     @DeleteMapping("/{albumId}/photos/{photoId}")
     public ResponseEntity<?> deletePhoto(@PathVariable UUID albumId,
                                          @PathVariable UUID photoId,
                                          @AuthenticationPrincipal Jwt jwt) {
         try {
-            Optional<SharedAlbum> albumOpt = albumRepository.findById(albumId);
+            Optional<SharedAlbum> albumOpt = albumRepository.findLockedById(albumId);
             if (albumOpt.isEmpty()) return ResponseEntity.notFound().build();
             if (!albumOpt.get().getHostId().equals(jwt.getSubject())) {
                 return ResponseEntity.status(403).body("You do not own this album.");
             }
 
-            Optional<Photo> photoOpt = photoRepository.findById(photoId);
+            Optional<Photo> photoOpt = photoRepository.findLockedById(photoId);
             if (photoOpt.isEmpty()) return ResponseEntity.notFound().build();
             if (!photoOpt.get().getAlbum().getId().equals(albumId)) {
                 return ResponseEntity.badRequest().body("Photo does not belong to this album.");
@@ -303,17 +244,18 @@ public class AlbumController {
         }
     }
 
+    @org.springframework.transaction.annotation.Transactional
     @DeleteMapping("/{albumId}")
     public ResponseEntity<?> deleteAlbum(@PathVariable UUID albumId,
                                          @AuthenticationPrincipal Jwt jwt) {
         try {
-            Optional<SharedAlbum> albumOpt = albumRepository.findById(albumId);
+            Optional<SharedAlbum> albumOpt = albumRepository.findLockedById(albumId);
             if (albumOpt.isEmpty()) return ResponseEntity.notFound().build();
             if (!albumOpt.get().getHostId().equals(jwt.getSubject())) {
                 return ResponseEntity.status(403).body("You do not own this album.");
             }
 
-            List<Photo> albumPhotos = photoRepository.findByAlbumId(albumId);
+            List<Photo> albumPhotos = photoRepository.findLockedByAlbumId(albumId);
             List<String> s3Keys = albumPhotos.stream()
                     .flatMap(p -> java.util.stream.Stream.of(p.getStorageUrl(), p.getThumbnailKey()))
                     .filter(java.util.Objects::nonNull)
@@ -395,7 +337,7 @@ public class AlbumController {
             if (previousMode == AccessMode.PUBLIC
                     && nextMode == AccessMode.PROTECTED
                     && !photo.isProcessed()) {
-                photoQueue.sendPhotoForProcessing(photo.getId().toString(), photo.getStorageUrl());
+                outbox.enqueue(photo.getId());
             }
 
             return ResponseEntity.ok().body("Privacy updated.");
@@ -405,7 +347,8 @@ public class AlbumController {
     }
 
     @PostMapping("/{albumId}/guest/search-results")
-    public ResponseEntity<?> getGuestSearchResults(@PathVariable UUID albumId, @RequestBody List<UUID> photoIds) {
+    public ResponseEntity<?> getGuestSearchResults(@PathVariable UUID albumId, @RequestBody List<UUID> photoIds,
+            @RequestParam(defaultValue="false") boolean preview) {
         if (photoIds == null || photoIds.isEmpty()) {
             return ResponseEntity.badRequest().body("No photo IDs provided.");
         }
@@ -419,6 +362,7 @@ public class AlbumController {
             return ResponseEntity.notFound().build();
         }
 
+        if (preview) return ResponseEntity.ok(albumPhotos.searchPreviews(albumId, photoIds));
         List<Photo> allPhotos = photoRepository.findAllById(photoIds);
         List<com.grabpic.api.dto.PhotoResponse> matchedPhotos = new ArrayList<>();
 
@@ -449,16 +393,10 @@ public class AlbumController {
             return ResponseEntity.status(403).body("You do not own this album.");
         }
 
-        List<Photo> albumPhotos = photoRepository.findByAlbumId(albumId);
-        List<PhotoQueue.PhotoMessage> unprocessed = albumPhotos.stream()
-                .filter(photo -> !photo.isProcessed())
-                .map(photo -> new PhotoQueue.PhotoMessage(photo.getId().toString(), photo.getStorageUrl()))
-                .toList();
-
-        photoQueue.sendPhotosForProcessingBatch(unprocessed);
+        int queued = outbox.requeueUnprocessed(albumId);
         return ResponseEntity.ok().body(
                 java.util.Map.of(
-                        "queued", unprocessed.size(),
+                        "queued", queued,
                         "albumId", albumId.toString()
                 )
         );

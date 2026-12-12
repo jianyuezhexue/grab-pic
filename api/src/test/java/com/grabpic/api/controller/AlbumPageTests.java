@@ -1,5 +1,6 @@
 package com.grabpic.api.controller;
 
+import com.grabpic.api.service.AlbumPhotoQuery;
 import com.grabpic.api.service.S3StorageService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import static org.mockito.Mockito.*;
 @Transactional
 class AlbumPageTests {
     @Autowired AlbumPageController pages;
+    @Autowired AlbumController albums;
     @Autowired JdbcTemplate db;
     @MockitoBean S3StorageService storage;
     private final Jwt owner = Jwt.withTokenValue("test").header("alg","none").subject("host").build();
@@ -53,7 +55,7 @@ class AlbumPageTests {
         photo(id,"A");
         photo(id,"B");
         var last = pages.page(id,owner,30,first.nextCursor(),"A");
-        assertEquals(List.of(oldest), last.items().stream().map(AlbumPageController.Photo::id).toList());
+        assertEquals(List.of(oldest), last.items().stream().map(AlbumPhotoQuery.Photo::id).toList());
         assertNull(last.nextCursor());
         db.update("DELETE FROM photos WHERE id=?",oldest);
         assertTrue(pages.page(id,owner,30,first.nextCursor(),"A").items().isEmpty());
@@ -65,13 +67,16 @@ class AlbumPageTests {
         when(storage.generateViewUrl(anyString())).thenAnswer(inv -> "signed/" + inv.getArgument(0, String.class));
         UUID mine=album("host"), other=album("other");
         UUID item=photo(mine,"A"), foreign=photo(other,"B");
-        var links=pages.links(mine,owner,new AlbumPageController.Links(List.of(item,foreign),true));
-        assertEquals(List.of(item),links.stream().map(AlbumPageController.Photo::id).toList());
+        var previews = albums.getGuestSearchResults(mine, List.of(item, foreign), true);
+        assertEquals(List.of(new AlbumPhotoQuery.Photo(item, "A", "signed/thumb/" + item)), previews.getBody());
+        verify(storage, never()).generateViewUrl(startsWith("original/"));
+        var links=pages.links(mine,owner,new AlbumPhotoQuery.Links(List.of(item,foreign),true));
+        assertEquals(List.of(item),links.stream().map(AlbumPhotoQuery.Photo::id).toList());
         verify(storage).generateViewUrl("original/"+item);
         db.update("UPDATE photos SET thumbnail_key=NULL WHERE id=?",item);
         pages.page(mine,owner,1,"","");
         verify(storage,times(1)).generateViewUrl("original/"+item);
-        pages.links(mine,owner,new AlbumPageController.Links(List.of(item),true));
+        pages.links(mine,owner,new AlbumPhotoQuery.Links(List.of(item),true));
         verify(storage,times(2)).generateViewUrl("original/"+item);
         assertEquals(404,assertThrows(ResponseStatusException.class,()->pages.page(other,owner,30,"","")).getStatusCode().value());
         assertThrows(ResponseStatusException.class,()->pages.page(mine,owner,101,"",""));
