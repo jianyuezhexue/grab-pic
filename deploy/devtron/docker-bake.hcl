@@ -24,7 +24,8 @@ target "face" {
 
 target "garment" {
   context   = "ai-garment-worker"
-  args      = { HF_ENDPOINT = HF_ENDPOINT }
+  args      = { HF_ENDPOINT = HF_ENDPOINT, BUILDKIT_INLINE_CACHE = "1" }
+  cache-from = ["type=registry,ref=harbor.buildingblock.top/devtron/grabpic-garment:moda-v1"]
   platforms = ["linux/amd64"]
   tags      = ["harbor.buildingblock.top/devtron/grabpic-garment:moda-v1"]
 }
