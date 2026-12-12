@@ -1,6 +1,6 @@
 # GrabPic 生产部署
 
-在 Devtron 应用 grabpic 的 Deployment 4.22.0 模板中使用 prod-values.yaml。发布后 prod 命名空间中应有 1 个 Deployment、2 个 Pod，每个 Pod 的容器为 api、web、search、worker。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
+在 Devtron 应用 grabpic 的 Deployment 4.22.0 模板中使用 prod-values.yaml。发布后 prod 命名空间中应有 1 个 Deployment、1 个 Pod，包含 api、web、search、worker、garment 五个容器。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
 
 ## 镜像
 
@@ -12,7 +12,7 @@
 docker buildx bake -f deploy/devtron/docker-bake.hcl --push
 ```
 
-上装服务清单与容量要求见下文。将此任务的失败视为 CI 失败，成功后才进入自动部署。Web 和 Face 固定推送到各自的 latest，三个附属容器启动时都会重新拉取。每次发布请选择本次新构建的 API 制品，让 Devtron 滚动替换 Pod。只推送镜像不会更新运行中的 Pod。按顺序构建和发布，避免并行构建覆盖 latest。回退整套应用时，从目标提交重新构建并发布。
+上装服务清单与容量要求见下文。将此任务的失败视为 CI 失败，成功后才进入自动部署。Web 和 Face 固定推送到各自的 latest，四个附属容器启动时都会重新拉取。每次发布请选择本次新构建的 API 制品，让 Devtron 滚动替换 Pod。只推送镜像不会更新运行中的 Pod。按顺序构建和发布，避免并行构建覆盖 latest。回退整套应用时，从目标提交重新构建并发布。
 
 ## 生产依赖
 
@@ -36,15 +36,15 @@ Java 和 Python 共用 DB_HOST、DB_PORT 和 DB_NAME，Java 从这三个字段�
 
 Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer 为 https://user.buildingblock.top。回调为 https://grabpic.buildingblock.top/auth/callback。前端使用授权码和 PKCE，Java 校验 RS256 签名、Issuer、有效期和 Audience；前端构建和 API 已内置这组公开值。数据库用令牌的 sub 标识相册主办方。有旧相册时，需核对原 host_id 与 Casdoor 用户的对应关系。
 
-发布前确认域名解析到生产入口。发布后检查四个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。主应用滚动更新时先释放一个旧副本的资源，待替换副本就绪后再更新另一个。更新期间正常情况下由一个就绪副本承接请求。
+发布前确认域名解析到生产入口。发布后检查五个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。主应用只运行一个副本。更新时先停止旧 Pod，替换 Pod 就绪前，网站和查询接口会短暂中断。
 
 
 ## MODA 与环境隔离
 
-上装解析和参考图编码共用一个单副本 Deployment 和集群内 Service，资源清单为 `deploy/devtron/upper-prod.yaml`。在 Devtron/GitOps 中将该清单部署到同一集群的 `prod` 命名空间，配置与主应用相同的 Harbor 拉取权限。Java 的 `UPPER_ENCODER_URL` 使用 `http://grabpic-upper:5012`。人脸 API 继续使用同一 Pod 内的 5000 端口。浏览器只访问当前站点的 /api，生产镜像从各服务目录构建，测试登录器、主机环境文件和本地模型缓存不进入镜像。
+上装解析和参考图编码共用 Pod 内的 garment 容器。Java 的 UPPER_ENCODER_URL 使用 http://127.0.0.1:5012。人脸 API 继续使用同一 Pod 内的 5000 端口。浏览器只访问当前站点的 /api，生产镜像从各服务目录构建，测试登录器、主机环境文件和本地模型缓存不进入镜像。
 
-先构建并推送镜像，确认目标库备份与 Flyway V7 迁移条件，再发布 API 和 Web。等待迁移完成并部署上装服务；模型加载、Secret、数据库、OSS 读取均验证通过后，再为测试相册开启上装检索。上装模型在镜像构建期间下载，运行时从镜像读取。更新同名上装镜像时须显式滚动重启独立 Deployment，或为新版本更换镜像标签。开启 Turnstile 时，在 Bake 的构建环境设置 NEXT_PUBLIC_TURNSTILE_SITE_KEY，并在 Devtron 为 API 与人脸 search 同时绑定对应 Secret。
+先构建并推送镜像，确认目标库备份与 Flyway V7 迁移条件，再发布整个 Pod。待迁移完成、五个容器就绪，并验证 OSS 读取后，为测试相册开启上装检索。上装模型在镜像构建期间下载，运行时从镜像读取。开启 Turnstile 时，在 Bake 的构建环境设置 NEXT_PUBLIC_TURNSTILE_SITE_KEY，并在 Devtron 为 API 与人脸 search 同时绑定对应 Secret。
 
-生产节点按 8 核、16 GiB 规划。每个主应用 Pod 请求 1.6 核和 4800 MiB；两个主应用 Pod 加一个上装实例合计请求 3.7 核和 11648 MiB。若滚动发布时额外调度一个主应用 Pod，请求将达到 16448 MiB，超过整机内存。当前使用 maxSurge=0、maxUnavailable=1。发布前应按节点 Allocatable 扣除其他工作负载的 requests 核对可用容量。实际峰值与吞吐尚未在生产机器测量。
+生产节点按 8 核、16 GiB 规划。单个 Pod 合计请求 2.1 核和 6848 MiB，容器内存上限合计 12.5 GiB。当前使用 maxSurge=0、maxUnavailable=1。发布前应按节点 Allocatable 扣除其他工作负载的 requests 核对可用容量。实际峰值与吞吐尚未在生产机器测量。
 
 构建节点可直接读取固定版本的 Hugging Face / PyTorch 文件，也可使用预置模型目录。后者按 `ai-garment-worker/model-checksums.sha256` 的相对路径放置四个文件，在原有 Bake 命令中添加 `--set garment.contexts.pretrained=/path/to/model-bundle`。两条路径都校验相同的 SHA-256，并只将清单内的四个模型文件放进生产镜像。
