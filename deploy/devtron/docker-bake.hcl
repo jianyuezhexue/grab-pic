@@ -1,5 +1,7 @@
 variable "NEXT_PUBLIC_TURNSTILE_SITE_KEY" { default = "" }
 
+variable "HF_ENDPOINT" { default = "https://hf-mirror.com" }
+
 group "default" {
   targets = ["web", "face", "garment"]
 }
@@ -22,6 +24,7 @@ target "face" {
 
 target "garment" {
   context   = "ai-garment-worker"
+  args      = { HF_ENDPOINT = HF_ENDPOINT }
   platforms = ["linux/amd64"]
   tags      = ["harbor.buildingblock.top/devtron/grabpic-garment:moda-v1"]
 }

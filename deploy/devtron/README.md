@@ -47,4 +47,4 @@ Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer �
 
 生产节点按 8 核、16 GiB 规划。单个 Pod 合计请求 2.1 核和 6848 MiB，容器内存上限合计 12.5 GiB。当前使用 maxSurge=0、maxUnavailable=1。发布前应按节点 Allocatable 扣除其他工作负载的 requests 核对可用容量。实际峰值与吞吐尚未在生产机器测量。
 
-构建节点可直接读取固定版本的 Hugging Face / PyTorch 文件，也可使用预置模型目录。后者按 `ai-garment-worker/model-checksums.sha256` 的相对路径放置四个文件，在原有 Bake 命令中添加 `--set garment.contexts.pretrained=/path/to/model-bundle`。两条路径都校验相同的 SHA-256，并只将清单内的四个模型文件放进生产镜像。
+生产构建默认通过 https://hf-mirror.com 下载三个固定版本的 Hugging Face 文件，并校验 SHA-256。可在 Post-Build 的 Bake 命令前设置 HF_ENDPOINT=https://huggingface.co 或其他兼容镜像。PyTorch 权重仍使用 download.pytorch.org。构建节点可直接下载这些文件，也可使用预置模型目录。后者按 `ai-garment-worker/model-checksums.sha256` 的相对路径放置四个文件，在原有 Bake 命令中添加 `--set garment.contexts.pretrained=/path/to/model-bundle`。两条路径都校验相同的 SHA-256，并只将清单内的四个模型文件放进生产镜像。
