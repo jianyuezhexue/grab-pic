@@ -611,105 +611,7 @@ grab-pic/
 
 ## Running it locally
 
-You need Node 20+, Java 21, Maven 3.9+, Python 3.10+, a Postgres database with pgvector, an S3 bucket, and an Alibaba Cloud SMQ queue.
-
-### Frontend
-
-```bash
-cd grab-pic-web
-npm install
-
-# Create .env.local
-echo 'NEXT_PUBLIC_API_URL=http://localhost:8080' >> .env.local
-echo 'NEXT_PUBLIC_AI_API_URL=http://localhost:5000' >> .env.local
-echo 'NEXT_PUBLIC_CASDOOR_ISSUER=<your-casdoor-issuer>' >> .env.local
-echo 'NEXT_PUBLIC_CASDOOR_CLIENT_ID=<your-casdoor-client-id>' >> .env.local
-echo 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=<your-turnstile-site-key>' >> .env.local
-# Optional: let the guest page accept a file instead of opening the camera
-echo 'NEXT_PUBLIC_GUEST_PHOTO_UPLOAD=true' >> .env.local
-
-npm run dev
-# http://localhost:3000
-```
-
-### Backend
-
-```bash
-cd api
-
-export DB_URL=jdbc:postgresql://<host>:5432/<database>
-export DB_USERNAME=<user>
-export DB_PASSWORD=<password>
-export AWS_REGION=us-east-2
-export AWS_ACCESS_KEY_ID=<your-aws-access-key>
-export AWS_SECRET_ACCESS_KEY=<your-aws-secret-key>
-export AWS_BUCKET_NAME=<your-bucket>
-# Production (default for both API and worker): PHOTO_QUEUE_PROVIDER=smq
-# For local ElasticMQ, set these on both processes instead of the SMQ variables:
-# PHOTO_QUEUE_PROVIDER=local-sqs
-# SQS_ENDPOINT=http://127.0.0.1:4566
-# SQS_QUEUE_URL=http://127.0.0.1:4566/000000000000/grabpic
-# Use the local AWS credentials and AWS_REGION for ElasticMQ.
-export SMQ_ENDPOINT=<smq-https-service-endpoint>
-export SMQ_QUEUE_NAME=<photo-processing-queue-name>
-export SMQ_ACCESS_KEY_ID=<ram-access-key-id>
-export SMQ_ACCESS_KEY_SECRET=<ram-access-key-secret>
-export CASDOOR_JWKS_URI=<your-casdoor-jwks-url>
-export CASDOOR_ISSUER=<your-casdoor-issuer>
-export CASDOOR_CLIENT_ID=<your-casdoor-client-id>
-export CORS_ALLOWED_ORIGINS=http://localhost:3000
-export REDIS_URL=redis://localhost:6379
-# Optional: leave TURNSTILE_SECRET blank locally and all requests pass the bot check
-export TURNSTILE_SECRET=<your-turnstile-secret>
-export TURNSTILE_ALLOWED_HOSTNAMES=grab-pic.vercel.app,localhost
-
-# Optional: skip these locally and photo URLs fall back to S3 presigned URLs
-# export CLOUDFRONT_DOMAIN=<your-distribution>.cloudfront.net
-# export CLOUDFRONT_KEY_PAIR_ID=<your-key-pair-id>
-# export CLOUDFRONT_PRIVATE_KEY_STRING=<base64-encoded-PEM-private-key>
-
-./mvnw spring-boot:run
-# http://localhost:8080
-```
-
-### Python services
-
-```bash
-cd ai-face-worker
-
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-cat > .env << EOF
-AWS_REGION=us-east-2
-SMQ_ENDPOINT=<smq-https-service-endpoint>
-SMQ_QUEUE_NAME=<photo-processing-queue-name>
-SMQ_ACCESS_KEY_ID=<ram-access-key-id>
-SMQ_ACCESS_KEY_SECRET=<ram-access-key-secret>
-AWS_BUCKET_NAME=<your-bucket>
-DB_HOST=<postgres-host>
-DB_NAME=postgres
-DB_USER=postgres
-DB_PASSWORD=<postgres-password>
-DB_PORT=5432
-ALLOWED_ORIGINS=http://localhost:3000
-# Optional: verify Turnstile on guest search
-TURNSTILE_SECRET=<your-turnstile-secret>
-TURNSTILE_ALLOWED_HOSTNAMES=grab-pic.vercel.app,localhost
-# Optional: search tuning
-FACE_SEARCH_MATCH_THRESHOLD=0.55
-FACE_SEARCH_MAX_RESULTS=200
-FACE_SEARCH_HIGH_RECALL=false
-FACE_SEARCH_QUERY_MAX_FACES=1
-FACE_SEARCH_SELFIE_ENFORCE_DETECTION=true
-EOF
-
-python main.py            # the worker
-
-# in another terminal
-python api.py             # the search API, http://localhost:5000
-```
+Use the [isolated local setup](deploy/local/README.md) for the web, API, face search, face worker and MODA services. Production uses the [Devtron deployment](deploy/devtron/README.md).
 
 ## Environment variables
 
@@ -717,8 +619,8 @@ python api.py             # the search API, http://localhost:5000
 
 | Variable                               | Description                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_API_URL`                  | Spring Boot base URL, no `/api` suffix and no trailing slash                |
-| `NEXT_PUBLIC_AI_API_URL`               | FastAPI base URL, same rule                                                 |
+| `API_INTERNAL_URL`                  | Server-side Spring Boot base URL, no `/api` suffix and no trailing slash                |
+| `AI_API_INTERNAL_URL`               | Server-side face search URL, same rule                                                 |
 | `NEXT_PUBLIC_CASDOOR_ISSUER`             | Casdoor issuer                                                        |
 | `NEXT_PUBLIC_CASDOOR_CLIENT_ID` | Casdoor public client ID                                                    |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | Turnstile site key                                                          |
