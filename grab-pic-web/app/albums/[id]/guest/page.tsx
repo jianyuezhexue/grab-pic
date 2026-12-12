@@ -1,4 +1,5 @@
 "use client";
+import { UpperSearch } from "@/components/UpperSearch";
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
@@ -333,6 +334,7 @@ export default function GuestWelcomePage() {
 		<div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex flex-col lg:flex-row">
 			<div className="w-full lg:w-112.5 shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col items-center justify-center p-8 lg:p-10 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-y-auto">
 				<div className="w-full max-w-sm space-y-8 text-center">
+                    <UpperSearch album={albumId}/>
 					<div>
 						<div className="w-16 h-16 bg-violet-100 dark:bg-violet-900 rounded-xl flex items-center justify-center mx-auto mb-4">
 							<ScanFace className="w-8 h-8 text-violet-600 dark:text-violet-400" />
@@ -671,7 +673,8 @@ export default function GuestWelcomePage() {
 
 			{fullScreenPhoto && (
 				<div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center backdrop-blur-sm animate-in fade-in duration-200">
-					<button
+					{fullScreenPhoto.isPublic && <div className="absolute top-5 left-5 z-20"><UpperSearch key={fullScreenPhoto.id} album={albumId} seed={fullScreenPhoto}/></div>}
+<button
 						onClick={() => setFullScreenPhoto(null)}
 						className="absolute top-5 right-5 p-3 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors z-10"
 					>

@@ -1,4 +1,5 @@
 "use client";
+import { UpperSearch, UpperSettings } from "@/components/UpperSearch";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -301,6 +302,7 @@ export default function AlbumViewPage() {
 	return (
 		<div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 p-6 lg:p-10">
 			<div className="max-w-7xl mx-auto space-y-6">
+                <UpperSettings album={albumId}/><UpperSearch album={albumId} owner/>
 				<button
 					onClick={() => router.push("/dashboard")}
 					className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
@@ -602,7 +604,8 @@ export default function AlbumViewPage() {
 					<div className="relative max-w-5xl w-full bg-zinc-900 rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex flex-col max-h-[90vh]">
 						<div className="flex justify-between items-center p-4 sm:p-6 border-b border-zinc-800">
 							<div>
-								<h3 className="text-white font-bold text-lg">
+								<UpperSearch key={selectedPhoto.id} album={albumId} seed={selectedPhoto} owner/>
+<h3 className="text-white font-bold text-lg">
 									人脸检测
 								</h3>
 								<p className="text-zinc-400 text-xs mt-0.5">

@@ -1,0 +1,159 @@
+// Run against a local album containing one public seed and matching protected photos.
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const { ALBUM, WEB, REFERENCE, ARTIFACTS } = process.env;
+async function main() {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const owner = await browser.newContext();
+    const page = await owner.newPage();
+    await page.goto(WEB + "/dashboard/albums/" + ALBUM + "/view");
+    await page
+      .frameLocator('iframe[title="积木账号登录与注册"]')
+      .getByRole("button", { name: "使用本地测试相册主登录" })
+      .click();
+    await page.getByText("上装找图", { exact: true }).waitFor();
+    const toggle = page.getByRole("button", { name: "开启上装找图" });
+    await toggle
+      .or(page.getByRole("button", { name: "关闭上装找图" }))
+      .waitFor();
+    if (await toggle.isVisible()) await toggle.click();
+    await page.getByRole("button", { name: "关闭上装找图" }).waitFor();
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes("已解析") &&
+        !document.body.innerText.includes("排队中") &&
+        !document.body.innerText.includes("解析中"),
+      {},
+      { timeout: 150000 },
+    );
+    await page.getByAltText("相册照片").first().waitFor();
+    await page.locator("div.group").filter({ hasText: "公开" }).first().click();
+    await page.getByRole("button", { name: "找相似上装", exact: true }).click();
+    await page.getByAltText("查看匹配照片").first().click();
+    await page.getByAltText("匹配照片", { exact: true }).waitFor();
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    await page.screenshot({ path: ARTIFACTS + "/owner-match.png" });
+    if (process.env.MULTI_KEY) {
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "关闭", exact: true })
+        .click();
+      await page.reload();
+      await page
+        .locator('img[alt="相册照片"]')
+        .filter({ visible: true })
+        .first()
+        .waitFor();
+      await page
+        .locator('img[alt="相册照片"][src*="' + process.env.MULTI_KEY + '"]')
+        .click();
+      await page
+        .getByRole("button", { name: "找相似上装", exact: true })
+        .click();
+      const choices = page.getByRole("button", { name: /选择上装 [12]$/ });
+      await choices.nth(1).waitFor();
+      await page.screenshot({ path: ARTIFACTS + "/multi-select.png" });
+      const lists = [];
+      for (const index of [0, 1]) {
+        const searched = page.waitForResponse((r) =>
+          r.url().endsWith("/upper/search"),
+        );
+        await choices.nth(index).click();
+        const res = await searched;
+        assert.equal(res.status(), 200);
+        lists.push((await res.json()).map((m) => m.photo));
+        await page.getByRole("button", { name: "重新选择" }).click();
+      }
+      assert.notDeepEqual(
+        lists[0],
+        lists[1],
+        "different garments must change results",
+      );
+    }
+    const guest = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    });
+    const mobile = await guest.newPage();
+    await mobile.goto(WEB + "/albums/" + ALBUM + "/guest");
+    await mobile.getByAltText("公开照片").first().waitFor();
+    assert.equal(await mobile.getByAltText("公开照片").count(), 1);
+    await mobile.getByRole("button", { name: "上传照片找上装" }).click();
+    await mobile.getByLabel("选择参考照片").setInputFiles(REFERENCE);
+    const img = mobile.getByAltText("选择上衣");
+    await img.evaluate((el) => el.decode());
+    const r = await img.boundingBox();
+    const [x, y, w, h] = JSON.parse(process.env.CROP);
+    await mobile.mouse.move(r.x + x * r.width, r.y + y * r.height);
+    await mobile.mouse.down();
+    await mobile.mouse.move(r.x + (x + w) * r.width, r.y + (y + h) * r.height, {
+      steps: 10,
+    });
+    await mobile.mouse.up();
+    await mobile.screenshot({ path: ARTIFACTS + "/guest-crop.png" });
+    const response = mobile.waitForResponse((res) =>
+      res.url().endsWith("/upper/reference"),
+    );
+    await mobile.getByRole("button", { name: "搜索相似照片" }).click();
+    const matches = await (await response).json();
+    fs.writeFileSync(
+      ARTIFACTS + "/reference-photo-ids.json",
+      JSON.stringify(matches.map((m) => m.photo)),
+    );
+    assert.ok(matches.length >= 2, "guest must find protected photos");
+    await mobile.getByAltText("查看匹配照片").first().click();
+    const downloaded = mobile.waitForEvent("download");
+    await mobile.getByRole("button", { name: "下载照片", exact: true }).click();
+    assert.equal(await (await downloaded).failure(), null);
+    await mobile.screenshot({ path: ARTIFACTS + "/guest-result.png" });
+    const details = await (
+      await guest.request.get(WEB + "/api/albums/" + ALBUM + "/guest/details")
+    ).json();
+    const protectedPhoto = matches.find(
+      (m) => !details.publicPhotos.some((p) => p.id === m.photo),
+    );
+    assert.ok(protectedPhoto, "expected a protected match");
+    const seedUrl =
+      WEB +
+      "/api/albums/" +
+      ALBUM +
+      "/guest/upper/photos/" +
+      protectedPhoto.photo;
+    assert.equal((await guest.request.get(seedUrl)).status(), 404);
+    assert.equal(
+      (
+        await guest.request.get(seedUrl + "?ticket=" + protectedPhoto.ticket)
+      ).status(),
+      200,
+    );
+    assert.equal(
+      (
+        await guest.request.get(
+          seedUrl + "?ticket=00000000-0000-0000-0000-000000000000",
+        )
+      ).status(),
+      404,
+    );
+    assert.equal(
+      (
+        await guest.request.get(
+          seedUrl.replace(ALBUM, "00000000-0000-0000-0000-000000000000") +
+            "?ticket=" +
+            protectedPhoto.ticket,
+        )
+      ).status(),
+      404,
+    );
+    console.log(
+      "PASS owner point-search, guest crop-search, protected result, mobile download; results:",
+      matches.length,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
