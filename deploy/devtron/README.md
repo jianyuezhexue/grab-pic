@@ -36,7 +36,7 @@ Java 和 Python 共用 DB_HOST、DB_PORT 和 DB_NAME，Java 从这三个字段�
 
 Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer 为 https://user.buildingblock.top。回调为 https://grabpic.buildingblock.top/auth/callback。前端使用授权码和 PKCE，Java 校验 RS256 签名、Issuer、有效期和 Audience；前端构建和 API 已内置这组公开值。数据库用令牌的 sub 标识相册主办方。有旧相册时，需核对原 host_id 与 Casdoor 用户的对应关系。
 
-发布前确认域名解析到生产入口。发布后检查四个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。滚动更新期间会临时多运行一个 Pod，待新 Pod 就绪后再替换旧 Pod。
+发布前确认域名解析到生产入口。发布后检查四个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。主应用滚动更新时先释放一个旧副本的资源，待替换副本就绪后再更新另一个。更新期间正常情况下由一个就绪副本承接请求。
 
 
 ## MODA 与环境隔离
@@ -45,6 +45,6 @@ Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer �
 
 先构建并推送镜像，确认目标库备份与 Flyway V7 迁移条件，再发布 API 和 Web。等待迁移完成并部署上装服务；模型加载、Secret、数据库、OSS 读取均验证通过后，再为测试相册开启上装检索。上装模型在镜像构建期间下载，运行时从镜像读取。更新同名上装镜像时须显式滚动重启独立 Deployment，或为新版本更换镜像标签。开启 Turnstile 时，在 Bake 的构建环境设置 NEXT_PUBLIC_TURNSTILE_SITE_KEY，并在 Devtron 为 API 与人脸 search 同时绑定对应 Secret。
 
-单个原应用 Pod 的内存 requests 合计为 4800 MiB。两个副本加一个上装实例的内存 requests 合计为 11648 MiB，滚动发布还需额外调度空间。单台 4 核 8 GiB 节点无法容纳当前模板的全部副本；上述 requests/limits 是部署参数，实际峰值和吞吐尚未在生产机器测量。
+生产节点按 8 核、16 GiB 规划。每个主应用 Pod 请求 1.6 核和 4800 MiB；两个主应用 Pod 加一个上装实例合计请求 3.7 核和 11648 MiB。若滚动发布时额外调度一个主应用 Pod，请求将达到 16448 MiB，超过整机内存。当前使用 maxSurge=0、maxUnavailable=1。发布前应按节点 Allocatable 扣除其他工作负载的 requests 核对可用容量。实际峰值与吞吐尚未在生产机器测量。
 
 构建节点可直接读取固定版本的 Hugging Face / PyTorch 文件，也可使用预置模型目录。后者按 `ai-garment-worker/model-checksums.sha256` 的相对路径放置四个文件，在原有 Bake 命令中添加 `--set garment.contexts.pretrained=/path/to/model-bundle`。两条路径都校验相同的 SHA-256，并只将清单内的四个模型文件放进生产镜像。
