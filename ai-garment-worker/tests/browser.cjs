@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { ALBUM, WEB, REFERENCE, ARTIFACTS } = process.env;
 async function main() {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await chromium.launch({ channel: "chrome", args: ["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"] });
   try {
     const owner = await browser.newContext();
     const page = await owner.newPage();
@@ -79,32 +79,57 @@ async function main() {
     await mobile.goto(WEB + "/albums/" + ALBUM + "/guest");
     await mobile.getByAltText("公开照片").first().waitFor();
     assert.equal(await mobile.getByAltText("公开照片").count(), 1);
-    await mobile.getByRole("button", { name: "上传照片找上装" }).click();
+    await mobile.getByRole("button", {name: "拍摄自拍"}).click();
+    await mobile.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+    await mobile.getByRole("button", {name: "拍照", exact: true}).click();
+    await mobile.getByAltText("待裁剪的参考照片").waitFor();
+    await mobile.getByRole("button", {name: "更换照片"}).click();
     await mobile.getByLabel("选择参考照片").setInputFiles(REFERENCE);
-    const img = mobile.getByAltText("选择上衣");
-    await img.evaluate((el) => el.decode());
-    const r = await img.boundingBox();
-    const [x, y, w, h] = JSON.parse(process.env.CROP);
-    await mobile.mouse.move(r.x + x * r.width, r.y + y * r.height);
-    await mobile.mouse.down();
-    await mobile.mouse.move(r.x + (x + w) * r.width, r.y + (y + h) * r.height, {
-      steps: 10,
+    await mobile.getByLabel("缩放", {exact:true}).fill("2");
+    await mobile.route("**/search", async route => {
+      const bytes = route.request().postDataBuffer();
+      assert.ok(bytes.includes(Buffer.from('filename="face.jpg"')));
+      assert.ok(bytes.length < fs.statSync(REFERENCE).size);
+      await route.fulfill({json:{matched_photo_ids:[]}});
     });
+    const faceResponse = mobile.waitForResponse(res => res.url().endsWith("/search"));
+    await mobile.getByRole("button", {name:"搜索相册"}).click();
+    await faceResponse;
+    await mobile.getByRole("tab", { name: "服饰识别" }).click();
+    await mobile.getByRole("button", {name: "拍摄上装"}).click();
+    await mobile.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+    await mobile.getByRole("button", {name: "拍照", exact: true}).click();
+    await mobile.getByAltText("待裁剪的参考照片").waitFor();
+    await mobile.getByRole("button", {name: "更换照片"}).click();
+    await mobile.getByLabel("选择参考照片").setInputFiles(REFERENCE);
+    const img = mobile.getByAltText("待裁剪的参考照片");
+    await img.evaluate(el => el.decode());
+    await mobile.locator(".reactEasyCrop_CropArea").scrollIntoViewIfNeeded();
+    const frame = await mobile.locator(".reactEasyCrop_CropArea").boundingBox();
+    const original = await img.boundingBox();
+    const [x,y,w,h] = JSON.parse(process.env.CROP);
+    const zoom = Math.min(frame.width/(w*original.width), frame.height/(h*original.height));
+    await mobile.getByLabel("缩放",{exact:true}).fill(zoom.toFixed(2));
+    const scaled = await img.boundingBox();
+    const cx = frame.x + frame.width/2, cy = frame.y + frame.height/2;
+    await mobile.mouse.move(cx,cy);
+    await mobile.mouse.down();
+    await mobile.mouse.move(cx + (0.5-x-w/2)*scaled.width, cy + (0.5-y-h/2)*scaled.height,{steps:12});
     await mobile.mouse.up();
     await mobile.screenshot({ path: ARTIFACTS + "/guest-crop.png" });
     const response = mobile.waitForResponse((res) =>
       res.url().endsWith("/upper/reference"),
     );
-    await mobile.getByRole("button", { name: "搜索相似照片" }).click();
+    await mobile.getByRole("button", { name: "搜索相册" }).click();
     const matches = await (await response).json();
     fs.writeFileSync(
       ARTIFACTS + "/reference-photo-ids.json",
       JSON.stringify(matches.map((m) => m.photo)),
     );
     assert.ok(matches.length >= 2, "guest must find protected photos");
-    await mobile.getByAltText("查看匹配照片").first().click();
+    await mobile.getByAltText("匹配的照片").first().click();
     const downloaded = mobile.waitForEvent("download");
-    await mobile.getByRole("button", { name: "下载照片", exact: true }).click();
+    await mobile.getByRole("button", { name: "下载这张照片", exact: true }).click();
     assert.equal(await (await downloaded).failure(), null);
     await mobile.screenshot({ path: ARTIFACTS + "/guest-result.png" });
     const details = await (
