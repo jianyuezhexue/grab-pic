@@ -109,6 +109,7 @@ containers:
       requests: {cpu: 250m, memory: 2Gi}
       limits: {cpu: "2", memory: 3Gi}
 EnvVariables:
+  - {name: UPPER_ENCODER_URL, value: "http://grabpic-upper:5012"}
   - {name: PHOTO_QUEUE_PROVIDER, value: smq}
   - name: CORS_ALLOWED_ORIGINS
     value: https://grabpic.buildingblock.top

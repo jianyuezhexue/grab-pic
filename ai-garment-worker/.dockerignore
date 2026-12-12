@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements.txt
+!encoder.py
+!service.py
+!model-checksums.sha256

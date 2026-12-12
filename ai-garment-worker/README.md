@@ -2,7 +2,9 @@
 
 Python 服务负责离线解析与上传参考图编码。Spring Boot 负责相册鉴权、任务管理、结果凭证和 pgvector 排序。Next.js 的相册管理、上传和游客页面共用上装搜索组件。
 
-## 启动
+日常开发使用[本地隔离环境](../deploy/local/README.md)，生产配置见 [Devtron 部署说明](../deploy/devtron/README.md)。
+
+## 单独启动服务
 
 1. 按项目 README 配置对象存储、Redis、JWT 签发方和 PostgreSQL/pgvector，启动 API。Flyway V7 自动建表，已有相册的功能开关默认关闭。API 配置 `UPPER_ENCODER_URL` 指向 Python 服务，默认 `http://127.0.0.1:5012`。
 2. 准备 Python 3.12 环境，安装 CPU 版 PyTorch、torchvision 和本目录依赖。设置 `UPPER_DATABASE_URL` 为与 API 相同数据库的 PostgreSQL DSN；使用与 API 相同的 `AWS_REGION`、`AWS_BUCKET_NAME`、存储凭据和 endpoint。阿里云兼容端点支持 `OSS_ENDPOINT`，本地 MinIO 支持 `AWS_ENDPOINT_URL_S3`。

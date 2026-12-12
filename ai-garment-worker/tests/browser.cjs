@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { ALBUM, WEB, REFERENCE, ARTIFACTS } = process.env;
 async function main() {
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(WEB).hostname), "Local fixtures require a loopback web origin");
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"] });
   // Owner and guest share the local IP's five search requests per minute.
   let nextSearchAt = Date.now();

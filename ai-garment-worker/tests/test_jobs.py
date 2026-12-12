@@ -5,12 +5,17 @@ import unittest
 import uuid
 from contextlib import closing
 
+from psycopg2.extensions import parse_dsn
+
 from service import connect, take, finish
 
 
 @unittest.skipUnless(os.getenv("UPPER_JOB_TEST") == "1", "requires isolated database")
 class JobLifecycle(unittest.TestCase):
     def setUp(self):
+        host = parse_dsn(os.environ["UPPER_DATABASE_URL"]).get("host")
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            self.fail("Local job tests require a loopback database")
         self.db = self.enterContext(closing(connect()))
         self.album, self.photo = (str(uuid.uuid4()) for _ in range(2))
         self.db.autocommit = True

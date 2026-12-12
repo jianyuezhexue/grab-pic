@@ -15,7 +15,11 @@ from encoder import Encoder, decode
 
 
 def connect():
-    return psycopg2.connect(os.environ["UPPER_DATABASE_URL"], connect_timeout=5)
+    if os.getenv("UPPER_DATABASE_URL"):
+        return psycopg2.connect(os.environ["UPPER_DATABASE_URL"], connect_timeout=5)
+    return psycopg2.connect(host=os.environ["DB_HOST"], port=os.environ["DB_PORT"],
+                            dbname=os.environ["DB_NAME"], user=os.environ["DB_USER"],
+                            password=os.environ["DB_PASSWORD"], connect_timeout=5)
 
 
 def take():
@@ -116,6 +120,16 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/ready")
+def ready():
+    try:
+        with closing(connect()) as db, db.cursor() as cur:
+            cur.execute("SELECT 1 FROM photo_upper_jobs LIMIT 0")
+    except psycopg2.Error as exc:
+        raise HTTPException(503, "Index database unavailable") from exc
+    return {"ready": True}
 
 
 @app.post("/encode")

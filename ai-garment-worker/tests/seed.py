@@ -12,6 +12,8 @@ from PIL import Image
 
 
 def request(url, body=None, method=None, headers=None):
+    if urlparse(url).hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("Local fixtures require a loopback API and object store")
     headers = dict(headers or {})
     if isinstance(body, dict):
         body = json.dumps(body).encode()

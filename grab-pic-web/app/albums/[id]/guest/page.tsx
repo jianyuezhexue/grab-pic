@@ -50,11 +50,6 @@ export default function GuestWelcomePage() {
 	const allowPhotoUpload = process.env.NEXT_PUBLIC_GUEST_PHOTO_UPLOAD !== "false";
 	const uploadRef = useRef<HTMLInputElement>(null);
 	const captureRef = useRef<HTMLInputElement>(null);
-	const aiServiceBaseUrl =
-		process.env.NEXT_PUBLIC_AI_API_URL?.replace(/\/+$/, "") ?? "";
-	const aiSearchEndpoint = aiServiceBaseUrl
-		? `${aiServiceBaseUrl}/search`
-		: "/api/ai/search";
 
 	const [albumTitle, setAlbumTitle] = useState("");
 	const [publicPhotos, setPublicPhotos] = useState<Photo[]>([]);
@@ -335,7 +330,7 @@ export default function GuestWelcomePage() {
 				headers["X-Turnstile-Token"] = turnstileToken;
 			}
 
-			const aiRes = await fetch(aiSearchEndpoint, {
+			const aiRes = await fetch("/api/ai/search", {
 				method: "POST",
 				headers,
 				body: formData,

@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grabpic-upper, namespace: prod}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: grabpic-upper}}
+  template:
+    metadata: {labels: {app: grabpic-upper}}
+    spec:
+      containers:
+        - name: garment
+          image: harbor.buildingblock.top/devtron/grabpic-garment:moda-v1
+          imagePullPolicy: Always
+          envFrom:
+            - secretRef: {name: grabpic-db-5}
+            - secretRef: {name: grabpic-storage-5}
+          ports: [{name: encoder, containerPort: 5012}]
+          readinessProbe:
+            httpGet: {path: /ready, port: encoder}
+            timeoutSeconds: 6
+            periodSeconds: 5
+          resources:
+            requests: {cpu: "500m", memory: 2Gi}
+            limits: {cpu: "2", memory: 4Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grabpic-upper, namespace: prod}
+spec:
+  type: ClusterIP
+  selector: {app: grabpic-upper}
+  ports: [{name: encoder, port: 5012, targetPort: encoder}]
