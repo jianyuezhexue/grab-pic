@@ -22,6 +22,7 @@ import static org.mockito.Mockito.*;
 class AlbumPageTests {
     @Autowired AlbumPageController pages;
     @Autowired AlbumController albums;
+    @Autowired UpperSearchController upper;
     @Autowired JdbcTemplate db;
     @MockitoBean S3StorageService storage;
     private final Jwt owner = Jwt.withTokenValue("test").header("alg","none").subject("host").build();
@@ -36,6 +37,32 @@ class AlbumPageTests {
         db.update("INSERT INTO photos(id,album_id,access_mode,storage_url,thumbnail_key,photographer_name) VALUES(?,?,'PROTECTED',?,?,?)",
                 id, album, "original/"+id, "thumb/"+id, name);
         return id;
+    }
+
+    @Test void scanCountsAreScopedToEnabledAlbumAndCurrentVersion() {
+        UUID id = album("host");
+        UUID found = photo(id, "A");
+        UUID empty = photo(id, "B");
+        UUID queued = photo(id, "A");
+        assertTrue(upper.scans(id, owner).scans().isEmpty());
+        assertThrows(ResponseStatusException.class, () -> upper.scans(album("other"), owner));
+        upper.settings(id, owner, new UpperSearchController.Settings(true));
+        db.update("UPDATE photo_upper_jobs SET status='done' WHERE photo_id=?", found);
+        db.update("UPDATE photo_upper_jobs SET status='no_upper' WHERE photo_id=?", empty);
+        db.update("INSERT INTO photo_upper_jobs(photo_id,version,status) VALUES(?,2,'done')", found);
+        db.update("""
+                INSERT INTO photo_upper_embeddings(photo_id,version,instance_no,bbox,embedding)
+                SELECT ?,v,i,ARRAY[0,0,1,1],array_fill(1::real, ARRAY[768])::vector
+                FROM (VALUES (1,1),(1,2),(2,1)) AS items(v,i)
+                """, found);
+        var result = upper.scans(id, owner);
+        assertTrue(result.enabled());
+        assertEquals(3, result.scans().size());
+        assertEquals(new UpperSearchController.Scan("done", 2), result.scans().get(found));
+        assertEquals(new UpperSearchController.Scan("no_upper", 0), result.scans().get(empty));
+        assertEquals(new UpperSearchController.Scan("queued", 0), result.scans().get(queued));
+        upper.settings(id, owner, new UpperSearchController.Settings(false));
+        assertTrue(upper.scans(id, owner).scans().isEmpty());
     }
 
     @Test void stablePagesOnlySignVisiblePhotos() {

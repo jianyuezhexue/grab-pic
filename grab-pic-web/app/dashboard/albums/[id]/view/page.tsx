@@ -1,6 +1,6 @@
 "use client";
 import { useGarmentPicker } from "@/components/AlbumGarmentSearch";
-import { UpperSettings } from "@/components/UpperSearch";
+import { UpperSettings, type PhotoScans } from "@/components/UpperSearch";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -43,6 +43,17 @@ interface Photo {
 	faceBoxes: string[];
 }
 
+function UpperScanBadge({ scan }: { scan?: PhotoScans[string] }) {
+	if (!scan || scan.status === "failed") return null;
+	const complete = scan.status === "done" || scan.status === "no_upper";
+	return (
+		<span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-teal-500 bg-teal-700 px-2 py-1 text-[10px] font-bold text-white">
+			<Shirt className="size-3" />
+			{complete ? `上衣 ${scan.count} 件` : "扫描中"}
+		</span>
+	);
+}
+
 export default function AlbumViewPage() {
 	const { isLoading: isAuthLoading, isAuthenticated } = useRequireAuth();
 	const params = useParams<{ id: string }>();
@@ -50,6 +61,7 @@ export default function AlbumViewPage() {
 	const albumId = params?.id || "";
 
 	const [photos, setPhotos] = useState<Photo[]>([]);
+	const [scans, setScans] = useState<PhotoScans>({});
 	const [author, setAuthor] = useState("");
 	const [photographers, setPhotographers] = useState<{ photographerName: string; photoCount: number }[]>([]);
 	const [revision, setRevision] = useState(0);
@@ -345,7 +357,7 @@ export default function AlbumViewPage() {
 										))}
 									</select>
 								</label>
-								<UpperSettings key={albumId} album={albumId} switchOnly />
+								<UpperSettings key={albumId} album={albumId} onScans={setScans} />
 							</div>
 						</div>
 
@@ -515,7 +527,7 @@ export default function AlbumViewPage() {
 									</span>
 								</div>
 
-								<div className="absolute bottom-2 right-2 left-2 flex justify-center">
+								<div className="absolute bottom-2 right-2 left-2 flex flex-wrap items-center justify-center gap-1">
 									{!photo.processed && !photo.isPublic ? (
 										<span className="flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[10px] font-bold bg-amber-500/90 text-white backdrop-blur-md shadow-sm border border-amber-400">
 											<Loader2 className="w-3 h-3 animate-spin" /> 正在扫描…
@@ -540,6 +552,7 @@ export default function AlbumViewPage() {
 											</button>
 										)
 									)}
+									<UpperScanBadge scan={scans[photo.id]} />
 								</div>
 							</div>
 						))}

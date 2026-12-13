@@ -19,7 +19,9 @@ type Match = {
   previewUrl: string;
   ticket: string;
 };
-type Status = { enabled: boolean; counts: { status: string; count: number }[] };
+type Scan = { status: string; count: number };
+export type PhotoScans = Record<string, Scan>;
+type Status = { enabled: boolean; counts: Scan[] };
 const labels: Record<string, string> = {
   pending: "待解析",
   queued: "排队中",
@@ -36,7 +38,10 @@ async function checked(url: string, init?: RequestInit) {
   return response;
 }
 
-export function UpperSettings({ album, switchOnly = false }: { album: string; switchOnly?: boolean }) {
+export function UpperSettings({ album, onScans }: {
+  album: string;
+  onScans?: (scans: PhotoScans) => void;
+}) {
   const url = `/api/albums/${album}/upper`;
   const [status, setStatus] = useState<Status>();
   const [saving, setSaving] = useState(false);
@@ -45,21 +50,24 @@ export function UpperSettings({ album, switchOnly = false }: { album: string; sw
   useEffect(() => {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let failedCount = 0;
     async function load() {
       try {
-        const data: Status = await (
-          await checked(url + "/status", { signal: abort.signal })
-        ).json();
+        const response = await checked(url + (onScans ? "/scans" : "/status"), { signal: abort.signal });
+        const data = await response.json();
         if (abort.signal.aborted) return;
-        setStatus(data);
+        const counts: Scan[] = onScans ? Object.values(data.scans) : data.counts;
+        if (onScans) {
+          onScans(data.scans);
+          const failures = counts.filter(c => c.status === "failed").length;
+          if (failures > failedCount) Toast.error(`有 ${failures} 张照片的服装扫描失败`);
+          failedCount = failures;
+        }
+        setStatus({ enabled: data.enabled, counts });
         setLoadFailed(false);
-        if (
-          !switchOnly && data.enabled &&
-          data.counts.some((c) =>
-            ["running", "queued", "pending"].includes(c.status),
-          )
-        )
+        if (data.enabled && counts.some(c => ["running", "queued", "pending"].includes(c.status))) {
           timer = setTimeout(load, 3000);
+        }
       } catch {
         if (!abort.signal.aborted) {
           setLoadFailed(true);
@@ -72,7 +80,7 @@ export function UpperSettings({ album, switchOnly = false }: { album: string; sw
       abort.abort();
       clearTimeout(timer);
     };
-  }, [url, revision, switchOnly]);
+  }, [url, revision, onScans]);
   async function change(toggle: boolean) {
     if (saving || !status) return;
     setSaving(true);
@@ -87,7 +95,8 @@ export function UpperSettings({ album, switchOnly = false }: { album: string; sw
           : { method: "POST" },
       );
       if (toggle) setStatus({ ...status, enabled: !status.enabled });
-      if (!switchOnly) refresh((v) => v + 1);
+      if (toggle) onScans?.({});
+      refresh((v) => v + 1);
       window.dispatchEvent(new Event("upper-settings"));
     } catch {
       Toast.error("更新上装设置失败");
@@ -95,7 +104,7 @@ export function UpperSettings({ album, switchOnly = false }: { album: string; sw
       setSaving(false);
     }
   }
-  if (switchOnly) {
+  if (onScans) {
     return (
       <div className="flex items-center gap-2 text-sm">
         <button type="button" role="switch" aria-checked={!!status?.enabled}

@@ -63,6 +63,27 @@ public class UpperSearchController {
             ON j.photo_id=p.id AND j.version=1 WHERE p.album_id=? GROUP BY 1
             """,album));
     }
+    record Scan(String status, int count) {}
+    record AlbumScans(boolean enabled, Map<UUID, Scan> scans) {}
+
+    @GetMapping("/upper/scans")
+    public AlbumScans scans(@PathVariable UUID album, @AuthenticationPrincipal Jwt jwt) {
+        if (!owner(album, jwt)) throw missing();
+        if (!enabled(album)) return new AlbumScans(false, Map.of());
+        Map<UUID, Scan> scans = new HashMap<>();
+        db.query("""
+            SELECT p.id, COALESCE(j.status, 'pending'), COUNT(e.instance_no)
+            FROM photos p
+            LEFT JOIN photo_upper_jobs j ON j.photo_id = p.id AND j.version = 1
+            LEFT JOIN photo_upper_embeddings e ON e.photo_id = j.photo_id AND e.version = j.version
+            WHERE p.album_id = ?
+            GROUP BY p.id, j.status
+            """, row -> {
+                scans.put(row.getObject(1, UUID.class), new Scan(row.getString(2), row.getInt(3)));
+            }, album);
+        return new AlbumScans(true, scans);
+    }
+
     record Settings(boolean enabled) {}
     @PutMapping("/upper/settings")
     @Transactional
