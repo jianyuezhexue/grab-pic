@@ -1,6 +1,6 @@
 "use client";
-import { GarmentChoices, useGarmentPicker, type GarmentSeed } from "@/components/AlbumGarmentSearch";
-import { UpperSearch, UpperSettings } from "@/components/UpperSearch";
+import { useGarmentPicker } from "@/components/AlbumGarmentSearch";
+import { UpperSettings } from "@/components/UpperSearch";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -18,6 +18,7 @@ import {
 	UserSearch,
 	Eye,
 	EyeOff,
+	Shirt,
 	Download,
 	Trash2,
 	CheckSquare,
@@ -56,10 +57,6 @@ export default function AlbumViewPage() {
 
 	const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
 	const picker = useGarmentPicker(albumId, selectedPhoto);
-	const searchFromPhoto = ({photo, garment}: GarmentSeed) => {
-		setSelectedPhoto(null);
-		router.push(`/albums/${albumId}/guest?${new URLSearchParams({photo, garment})}`);
-	};
 	const [imageDims, setImageDims] = useState({ width: 1, height: 1 });
 	const [showBoxes, setShowBoxes] = useState(false);
 
@@ -308,7 +305,6 @@ export default function AlbumViewPage() {
 	return (
 		<div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 p-6 lg:p-10">
 			<div className="max-w-7xl mx-auto space-y-6">
-                <UpperSettings album={albumId}/><UpperSearch album={albumId} owner/>
 				<button
 					onClick={() => router.push("/dashboard")}
 					className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
@@ -327,27 +323,30 @@ export default function AlbumViewPage() {
 								相册管理 · {photos.length}{" "}
 								张照片
 							</p>
-							<label className="mt-2 flex items-center gap-2 text-sm">
-								作者
-								<select value={author} className="rounded-md border bg-background px-2 py-1"
-									onChange={event => {
-										setAuthor(event.target.value);
-										setPhotos([]);
-										setSelectedPhotoIds([]);
-										setIsSelectionMode(false);
-										setIsLoading(true);
-									}}>
-									<option value="">全部作者</option>
-									{author && !photographers.some(p => p.photographerName === author) && (
-										<option value={author}>{author} · 0 张</option>
-									)}
-									{photographers.map(p => (
-										<option key={p.photographerName} value={p.photographerName}>
-											{p.photographerName} · {p.photoCount} 张
-										</option>
-									))}
-								</select>
-							</label>
+							<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+								<label className="flex items-center gap-2 text-sm">
+									作者
+									<select value={author} className="rounded-md border bg-background px-2 py-1"
+										onChange={event => {
+											setAuthor(event.target.value);
+											setPhotos([]);
+											setSelectedPhotoIds([]);
+											setIsSelectionMode(false);
+											setIsLoading(true);
+										}}>
+										<option value="">全部作者</option>
+										{author && !photographers.some(p => p.photographerName === author) && (
+											<option value={author}>{author} · 0 张</option>
+										)}
+										{photographers.map(p => (
+											<option key={p.photographerName} value={p.photographerName}>
+												{p.photographerName} · {p.photoCount} 张
+											</option>
+										))}
+									</select>
+								</label>
+								<UpperSettings key={albumId} album={albumId} switchOnly />
+							</div>
 						</div>
 
 						{!isSelectionMode && (
@@ -608,11 +607,9 @@ export default function AlbumViewPage() {
 			{selectedPhoto && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-in fade-in duration-300">
 					<div className="relative max-w-5xl w-full bg-zinc-900 rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex flex-col max-h-[90vh]">
-						<div className="flex justify-between items-center p-4 sm:p-6 border-b border-zinc-800">
+						<div className="flex flex-wrap justify-between items-center gap-3 p-4 sm:p-6 border-b border-zinc-800">
 							<div>
-								{picker.available && (picker.regions ? <span className="text-sm text-white">点选要搜索的上装</span> :
-									<Button variant="outline" disabled={picker.busy} onClick={() => picker.choose(searchFromPhoto)}>找相似上装</Button>)}
-<h3 className="text-white font-bold text-lg">
+								<h3 className="text-white font-bold text-lg">
 									人脸检测
 								</h3>
 								<p className="text-zinc-400 text-xs mt-0.5">
@@ -620,7 +617,7 @@ export default function AlbumViewPage() {
 								</p>
 							</div>
 
-							<div className="flex items-center gap-2">
+							<div className="flex flex-wrap items-center gap-2">
 								<Button
 									onClick={handleTogglePrivacySingle}
 									variant="secondary"
@@ -665,6 +662,19 @@ export default function AlbumViewPage() {
 									<span className="hidden sm:inline ml-2">
 										{showBoxes ? "隐藏人脸框" : "显示人脸框"}
 									</span>
+								</Button>
+
+								<Button
+									onClick={() => picker.regions ? picker.hideRegions() : picker.choose()}
+									disabled={!picker.available || picker.busy}
+									aria-pressed={!!picker.regions}
+									variant="secondary"
+									size="sm"
+									className={picker.regions ? "bg-teal-950 text-teal-300 hover:bg-teal-900" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-white"}
+									title={picker.regions ? "隐藏上衣框" : "显示上衣框"}
+								>
+									<Shirt className="w-4 h-4" />
+									<span className="hidden sm:inline ml-2">{picker.regions ? "隐藏上衣框" : "显示上衣框"}</span>
 								</Button>
 
 								<Button
@@ -715,8 +725,11 @@ export default function AlbumViewPage() {
 									}}
 								/>
 
-								<GarmentChoices regions={picker.regions} onSelect={garment => searchFromPhoto({photo: selectedPhoto.id, garment})}/>
-								{!picker.regions && showBoxes &&
+								{picker.regions?.map(({id, box: [x, y, width, height]}) => (
+									<div key={id} data-garment-box className="pointer-events-none absolute rounded border-2 border-teal-400 bg-teal-400/10"
+										style={{left: x * 100 + "%", top: y * 100 + "%", width: width * 100 + "%", height: height * 100 + "%"}} />
+								))}
+								{showBoxes &&
 									selectedPhoto.faceBoxes?.map((boxStr, idx) => {
 										const box = JSON.parse(boxStr);
 										return (

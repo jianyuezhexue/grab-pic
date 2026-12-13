@@ -23,49 +23,31 @@ async function main() {
       .frameLocator('iframe[title="积木账号登录与注册"]')
       .getByRole("button", { name: "使用本地测试相册主登录" })
       .click();
-    await page.getByText("上装找图", { exact: true }).waitFor();
-    const toggle = page.getByRole("button", { name: "开启上装找图" });
-    await toggle
-      .or(page.getByRole("button", { name: "关闭上装找图" }))
-      .waitFor();
-    if (await toggle.isVisible()) await toggle.click();
-    await page.getByRole("button", { name: "关闭上装找图" }).waitFor();
-    await page.waitForFunction(
-      () =>
-        document.body.innerText.includes("已解析") &&
-        !document.body.innerText.includes("排队中") &&
-        !document.body.innerText.includes("解析中"),
-      {},
-      { timeout: 150000 },
-    );
+    const toggle = page.getByRole("switch", { name: "开启服装找图" });
+    await toggle.waitFor();
+    await page.waitForFunction(() => !document.querySelector('[role="switch"]')?.disabled);
+    if (!(await toggle.isChecked())) await toggle.click();
+    await page.getByRole("switch", { checked: true }).waitFor();
     await page.getByAltText("相册照片").first().waitFor();
     await page.locator("div.group").filter({ hasText: "公开" }).first().click();
-    await page.getByRole("button", { name: "找相似上装", exact: true }).click();
-    await page.getByRole("heading", { name: "上装相似的照片" }).waitFor();
-    assert.equal(await page.locator("dialog[open]").count(), 0);
-    fs.mkdirSync(ARTIFACTS, { recursive: true });
-    await page.screenshot({ path: ARTIFACTS + "/owner-match.png" });
-    if (process.env.MULTI_KEY) {
-      const lists = [];
-      for (const index of [0, 1]) {
-        await page.goto(WEB + "/dashboard/albums/" + ALBUM + "/view");
-        await page.locator('img[alt="相册照片"][src*="' + process.env.MULTI_KEY + '"]').click();
-        await page.getByRole("button", {name:"找相似上装", exact:true}).click();
-        const choices = page.getByRole("button", { name: /选择上装 [12]$/ });
-        await choices.nth(1).waitFor();
-        assert.equal(await page.locator("dialog[open]").count(), 0);
-        await page.screenshot({ path: ARTIFACTS + "/multi-select.png" });
-        const searched = page.waitForResponse(r => r.url().endsWith("/upper/search"));
-        await choices.nth(index).click();
-        const res = await searched;
-        assert.equal(res.status(), 200);
-        lists.push((await res.json()).map(m => m.photo));
+    const deadline = Date.now() + 150000;
+    while (true) {
+      await page.getByRole("button", { name: "显示上衣框", exact: true }).click();
+      try {
+        await page.locator("[data-garment-box]").first().waitFor({timeout: 3000});
+        break;
+      } catch (error) {
+        if (Date.now() >= deadline) throw error;
       }
-      assert.notDeepEqual(
-        lists[0],
-        lists[1],
-        "different garments must change results",
-      );
+    }
+    await page.getByRole("button", { name: "隐藏上衣框", exact: true }).click();
+    assert.equal(await page.locator("[data-garment-box]").count(), 0);
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    if (process.env.MULTI_KEY) {
+      await page.goto(WEB + "/dashboard/albums/" + ALBUM + "/view");
+      await page.locator('img[alt="相册照片"][src*="' + process.env.MULTI_KEY + '"]').click();
+      await page.getByRole("button", { name: "显示上衣框", exact: true }).click();
+      await page.locator("[data-garment-box]").nth(1).waitFor();
     }
     const guest = await browser.newContext({
       viewport: { width: 390, height: 844 },

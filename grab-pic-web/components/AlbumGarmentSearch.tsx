@@ -40,9 +40,9 @@ export function useGarmentPicker(album: string, photo: Photo | null, enabled?: b
   }, [album, photo, enabled]);
   useEffect(() => () => request.current?.abort(), [album, photo]);
 
-  async function choose(onSelect: (seed: GarmentSeed) => void) {
+  async function choose(onSelect?: (seed: GarmentSeed) => void) {
     if (!photo || busy) return;
-    if (photo.garment) {
+    if (onSelect && photo.garment) {
       onSelect({photo: photo.id, garment: photo.garment, ticket: photo.ticket});
       return;
     }
@@ -53,7 +53,7 @@ export function useGarmentPicker(album: string, photo: Photo | null, enabled?: b
     try {
       const { regions, status } = await readRegions(album, photo.id, photo.ticket, controller.signal);
       if (controller.signal.aborted) return;
-      if (regions.length === 1) onSelect({photo: photo.id, garment: regions[0].id, ticket: photo.ticket});
+      if (onSelect && regions.length === 1) onSelect({photo: photo.id, garment: regions[0].id, ticket: photo.ticket});
       else if (regions.length) setSelection({photo, regions});
       else if (status === "failed") Toast.error("这张照片的上装解析失败");
       else Toast(status === "no_upper" || status === "done" ? "这张照片中未发现上装" : "上装解析中，请稍后再试");
@@ -63,7 +63,7 @@ export function useGarmentPicker(album: string, photo: Photo | null, enabled?: b
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  return {available: enabled ?? available, busy, choose, regions: selection?.photo === photo ? selection?.regions : undefined};
+  return {available: enabled ?? available, busy, choose, hideRegions: () => setSelection(undefined), regions: selection?.photo === photo ? selection?.regions : undefined};
 }
 
 export function GarmentChoices({regions, onSelect}: {regions?: Region[]; onSelect: (id: string) => void}) {

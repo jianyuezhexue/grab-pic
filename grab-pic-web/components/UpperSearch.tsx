@@ -36,9 +36,11 @@ async function checked(url: string, init?: RequestInit) {
   return response;
 }
 
-export function UpperSettings({ album }: { album: string }) {
+export function UpperSettings({ album, switchOnly = false }: { album: string; switchOnly?: boolean }) {
   const url = `/api/albums/${album}/upper`;
   const [status, setStatus] = useState<Status>();
+  const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [revision, refresh] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
@@ -50,15 +52,19 @@ export function UpperSettings({ album }: { album: string }) {
         ).json();
         if (abort.signal.aborted) return;
         setStatus(data);
+        setLoadFailed(false);
         if (
-          data.enabled &&
+          !switchOnly && data.enabled &&
           data.counts.some((c) =>
             ["running", "queued", "pending"].includes(c.status),
           )
         )
           timer = setTimeout(load, 3000);
       } catch {
-        if (!abort.signal.aborted) Toast.error("上装解析进度加载失败");
+        if (!abort.signal.aborted) {
+          setLoadFailed(true);
+          Toast.error("上装设置加载失败");
+        }
       }
     }
     void load();
@@ -66,8 +72,10 @@ export function UpperSettings({ album }: { album: string }) {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [url, revision]);
+  }, [url, revision, switchOnly]);
   async function change(toggle: boolean) {
+    if (saving || !status) return;
+    setSaving(true);
     try {
       await checked(
         url + (toggle ? "/settings" : "/backfill"),
@@ -78,11 +86,29 @@ export function UpperSettings({ album }: { album: string }) {
             }
           : { method: "POST" },
       );
-      refresh((v) => v + 1);
+      if (toggle) setStatus({ ...status, enabled: !status.enabled });
+      if (!switchOnly) refresh((v) => v + 1);
       window.dispatchEvent(new Event("upper-settings"));
     } catch {
-      Toast.error("更新上装解析任务失败");
+      Toast.error("更新上装设置失败");
+    } finally {
+      setSaving(false);
     }
+  }
+  if (switchOnly) {
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <button type="button" role="switch" aria-checked={!!status?.enabled}
+          disabled={!status || saving} onClick={() => change(true)}
+          className="inline-flex items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-60">
+          开启服装找图
+          <span aria-hidden="true" className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${status?.enabled ? "bg-violet-600" : "bg-zinc-400"}`}>
+            <span className={`size-4 rounded-full bg-white transition-transform ${status?.enabled ? "translate-x-4" : ""}`} />
+          </span>
+        </button>
+        {loadFailed && <Button variant="ghost" size="sm" onClick={() => refresh(v => v + 1)}>重试</Button>}
+      </div>
+    );
   }
   return (
     <section className="flex flex-wrap items-center gap-3">
@@ -315,10 +341,6 @@ export function UpperSearch({
                 src={active.viewUrl}
                 alt="匹配照片"
                 className="block max-h-[65vh] max-w-full"
-              />
-              <span
-                className="absolute rounded border-2 border-white outline-2 outline-violet-600"
-                style={frame(active.box)}
               />
             </div>
             <Button onClick={() => setActive(undefined)}>返回结果</Button>{" "}

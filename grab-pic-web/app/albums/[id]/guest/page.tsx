@@ -37,7 +37,6 @@ interface Photo {
 	processed: boolean;
 	ticket?: string;
 	garment?: string;
-	box?: [number, number, number, number];
 }
 
 const photoActionClass = "flex min-h-24 flex-col items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white px-2 text-sm font-semibold hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-600 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700";
@@ -799,9 +798,6 @@ export default function GuestWelcomePage() {
 							className="max-w-full max-h-[80vh] block object-contain rounded-sm shadow-2xl"
 						/>
 							<GarmentChoices regions={picker.regions} onSelect={garment => searchFromPhoto({photo: fullScreenPhoto.id, garment, ticket: fullScreenPhoto.ticket})}/>
-							{fullScreenPhoto.box && <span className="pointer-events-none absolute rounded border-2 border-white outline-2 outline-violet-600" style={{
-								left: fullScreenPhoto.box[0]*100+"%", top: fullScreenPhoto.box[1]*100+"%", width: fullScreenPhoto.box[2]*100+"%", height: fullScreenPhoto.box[3]*100+"%"
-							}}/>}
 						</div>
 					</div>
 
