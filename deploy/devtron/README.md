@@ -1,6 +1,18 @@
 # GrabPic 生产部署
 
-在 Devtron 应用 grabpic 的 Deployment 4.22.0 模板中使用 prod-values.yaml。发布后 prod 命名空间中应有 1 个 Deployment、1 个 Pod，包含 api、web、search、worker、garment 五个容器。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
+在 Devtron 应用 grabpic 的 prod 环境使用 Deployment 4.22.0 模板。完整可复制的部署配置见 [prod-values.yaml](prod-values.yaml)。发布后 prod 命名空间中应有 1 个 Deployment、1 个 Pod，包含 api、web、search、worker、garment 五个容器。Service 的 80 端口指向 Pod 内的 3000。Next.js 将同源 API 请求代理到 127.0.0.1:8080 和 127.0.0.1:5000。Ingress 使用 Traefik 和 letsencrypt-prod。
+
+## 容器与访问地址
+
+| 容器 | 职责 | Pod 内端口 |
+|---|---|---|
+| web | 相册页面、同源请求代理 | 3000 |
+| api | 相册管理、上装查询及结果检索 | 8080 |
+| search | 人脸查询 | 5000 |
+| worker | 消费 SMQ，建立人脸索引 | 后台任务 |
+| garment | 建立上装索引、编码查询图片 | 5012 |
+
+生产 API 使用 `UPPER_ENCODER_URL=http://127.0.0.1:5012`。这个回环地址属于生产 Pod，五个容器共享其网络。访客通过生产域名访问网页。开发环境的启动方式见[本地部署文档](../local/README.md)。
 
 ## 镜像
 
@@ -32,12 +44,43 @@ Java 和 Python 共用 DB_HOST、DB_PORT 和 DB_NAME，Java 从这三个字段�
 
 开启 Turnstile 时，Web 镜像构建需传 --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=站点公钥。将 grabpic-turnstile 的 TURNSTILE_SECRET 同时绑定到 Java API 的环境变量，模板里的 search 已引用此 Secret。先在 Turnstile 控制台登记 grabpic.buildingblock.top。
 
-## 身份认证与验收
+## 身份认证
 
 Casdoor 应用属于积木组织，Client ID 为 90488213630e9deb8417，Issuer 为 https://user.buildingblock.top。回调为 https://grabpic.buildingblock.top/auth/callback。前端使用授权码和 PKCE，Java 校验 RS256 签名、Issuer、有效期和 Audience；前端构建和 API 已内置这组公开值。数据库用令牌的 sub 标识相册主办方。有旧相册时，需核对原 host_id 与 Casdoor 用户的对应关系。
 
+## 在 Devtron 发布
+
+1. 确认生产数据库已备份，Flyway 可执行 V7 上装索引迁移，所需 Secret 已在 prod 命名空间就位。
+2. 确认本次提交的 API 构建和 Post-Build 均成功。检查 Harbor 中的 `grabpic-web:latest`、`grabpic-face:latest` 和 `grabpic-garment:moda-v1` 均可由生产节点拉取。
+3. 在 prod 的部署模板编辑器打开最终生效的 Values，与仓库的 [完整生产 YAML](prod-values.yaml) 对齐。已有环境专属 Secret 绑定（例如 Turnstile）需一并保留。保存后核对最终渲染的 Deployment：主容器是 `api`，附加容器列表依次包含 `web`、`search`、`worker`、`garment`；API 的编码地址为 `http://127.0.0.1:5012`。注意环境级覆盖可能还保存着旧的容器列表。
+4. 选择本次构建的 API 制品，发布到 prod。此步骤会以新 Pod 替换现有 Pod。
+
 发布前确认域名解析到生产入口。发布后检查五个容器 Ready 和 TLS 证书状态，再从生产域名验证登录、上传一张照片、后台处理完成、访客自拍查询和退出。照片处理期间管理页每 5 秒取一次状态。主应用只运行一个副本。更新时先停止旧 Pod，替换 Pod 就绪前，网站和查询接口会短暂中断。
 
+
+## 发布验收和故障定位
+
+有生产集群只读访问权限时，可用以下命令核对实际部署。也可以在 Devtron 的部署详情查看同一组容器、事件和日志。
+
+```sh
+kubectl -n prod rollout status deploy/grabpic-prod --timeout=10m
+kubectl -n prod get deploy grabpic-prod -o jsonpath='{.spec.template.spec.containers[*].name}{"\n"}'
+kubectl -n prod get pods -o wide
+kubectl -n prod logs deploy/grabpic-prod -c garment --tail=80
+kubectl -n prod exec deploy/grabpic-prod -c garment -- python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:5012/ready", timeout=6).read().decode())'
+```
+
+新 Pod 应显示 `5/5 Running`，就绪接口应返回 `{"ready":true}`。该接口检查上装任务表可访问。业务验收还需在生产测试相册中上传含清晰人脸和上装的照片，开启上装找图，等待索引完成，再分别用人脸和上装查询，核对返回照片属于该相册且与参考图匹配。
+
+| 现象 | 检查位置 |
+|---|---|
+| Deployment 只列出四个容器 | 检查 prod 最终 Values 中的 `containers` 列表和本次发布记录。同步完整列表后重新发布。 |
+| Deployment 有五个容器，新 Pod 报 ImagePullBackOff | 从 Pod Events 确认拉取失败的镜像、标签及 Harbor 拉取权限。 |
+| Pod Pending，事件提示资源不足 | 对照下方资源请求检查节点可分配余量。 |
+| garment 的 /ready 返回 503 | 检查数据库 Secret、数据库连接及 API 的 Flyway V7 迁移日志。 |
+| 已就绪但上装查询失败或长期排队 | 核对 API 编码地址、相册开关、garment 日志和 OSS 读权限，再用已入索引的照片复测。 |
+
+回退时从上一个可用提交重新构建全部镜像，恢复与该版本匹配的 prod Values，选择对应 API 制品重新发布，并重复业务验收。附加镜像使用可覆盖标签，单独选择历史 API 制品无法保证它们一同回退。数据库迁移需单独评估兼容性。
 
 ## MODA 与环境隔离
 
