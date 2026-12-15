@@ -11,6 +11,7 @@ import { readErrorMessage } from "@/lib/errorMessage";
 import { Button } from "@/components/ui/button";
 import {
 	ScanFace,
+	Hash,
 	Shirt,
 	Upload,
 	Loader2,
@@ -32,6 +33,7 @@ import { fetchImageAsBlob, downloadImage } from "@/lib/download";
 interface Photo {
 	id: string;
 	viewUrl: string;
+	previewUrl?: string;
 	photographerName?: string;
 	isPublic: boolean;
 	processed: boolean;
@@ -54,8 +56,10 @@ export default function GuestWelcomePage() {
 	const [publicPhotos, setPublicPhotos] = useState<Photo[]>([]);
 	const [matchedPhotos, setMatchedPhotos] = useState<Photo[]>([]);
 
+	const appending = useRef(false);
 	const resultsRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
+		if (appending.current) { appending.current = false; return; }
 		if (matchedPhotos.length && window.matchMedia("(max-width: 1023px)").matches) resultsRef.current?.scrollIntoView({ block: "start" });
 	}, [matchedPhotos]);
 
@@ -63,7 +67,17 @@ export default function GuestWelcomePage() {
 	const [loadFailed, setLoadFailed] = useState(false);
 
 	const [referenceFile, setReferenceFile] = useState<File | null>(null);
-	const [mode, setMode] = useState<"face" | "upper">("face");
+	const [seed, setSeed] = useState<GarmentSeed | null>(() => {
+		if (typeof window === "undefined") return null;
+		const params = new URLSearchParams(window.location.search);
+		const photo = params.get("photo");
+		const garment = params.get("garment");
+		return photo && garment ? {photo, garment} : null;
+	});
+	const [mode, setMode] = useState<"face" | "upper" | "bib">(seed ? "upper" : "face");
+	const [bibEnabled, setBibEnabled] = useState(false);
+	const [bibInput, setBibInput] = useState("");
+	const [bibResult, setBibResult] = useState<{number:string; next?:string} | null>(null);
 	const [upperEnabled, setUpperEnabled] = useState(false);
 	const [cropReady, setCropReady] = useState(false);
 	const cropRef = useRef<CropHandle>(null);
@@ -73,7 +87,6 @@ export default function GuestWelcomePage() {
 	const [isSearching, setIsSearching] = useState(false);
 
 	const [fullScreenPhoto, setFullScreenPhoto] = useState<Photo | null>(null);
-	const [seed, setSeed] = useState<GarmentSeed | null>(null);
 	const picker = useGarmentPicker(albumId, fullScreenPhoto, upperEnabled);
 
 	useEffect(() => {
@@ -81,8 +94,6 @@ export default function GuestWelcomePage() {
 		const photo = url.searchParams.get("photo");
 		const garment = url.searchParams.get("garment");
 		if (photo && garment) {
-			setMode("upper");
-			setSeed({photo, garment});
 			url.searchParams.delete("photo");
 			url.searchParams.delete("garment");
 			window.history.replaceState(window.history.state, "", url);
@@ -102,18 +113,9 @@ export default function GuestWelcomePage() {
 	const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 	const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
 
-	const [isMobile, setIsMobile] = useState(true);
 	const [isCameraOpen, setIsCameraOpen] = useState(false);
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const streamRef = useRef<MediaStream | null>(null);
-
-	useEffect(() => {
-		const userAgent =
-			typeof window.navigator === "undefined" ? "" : navigator.userAgent;
-		const mobileRegex =
-			/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i;
-		setIsMobile(mobileRegex.test(userAgent));
-	}, []);
 
 	useEffect(() => {
 		const fetchAlbumDetails = async () => {
@@ -136,6 +138,12 @@ export default function GuestWelcomePage() {
 
 	useEffect(() => {
 		const controller = new AbortController();
+		fetch(`/api/albums/${albumId}/guest/bib/enabled`, {signal:controller.signal})
+			.then(async response => {
+				if (!response.ok) throw Error();
+				setBibEnabled(await response.json());
+			})
+			.catch(() => { if (!controller.signal.aborted) Toast.error("号码牌设置读取失败"); });
 		fetch(`/api/albums/${albumId}/guest/upper/enabled`, { signal: controller.signal })
 			.then(async response => {
 				if (!response.ok) throw Error();
@@ -292,6 +300,47 @@ export default function GuestWelcomePage() {
 		}
 	};
 
+	async function searchBib(more = false) {
+		const number = more ? bibResult?.number : bibInput.trim();
+		if (!number || !/^(?=.*[0-9])[A-Za-z0-9]{1,24}$/.test(number)) {
+			Toast.error("请输入参赛号码或其数字部分，保留前导零");
+			return;
+		}
+		if (isSearching || (isTurnstileEnabled && !turnstileToken)) return;
+		setIsSearching(true);
+		if (!more) {
+			setMatchedPhotos([]);
+			setBibResult(null);
+			setIsGuestSelecting(false);
+			setGuestSelectedIds([]);
+		}
+		try {
+			const response = await fetch(`/api/albums/${albumId}/guest/bib/search`, {
+				method: "POST", headers: {"Content-Type":"application/json", "X-Turnstile-Token":turnstileToken ?? ""},
+				body: JSON.stringify({number,after:more ? bibResult?.next : undefined}),
+			});
+			if (response.status === 404) {
+				setBibEnabled(false);
+				setMatchedPhotos([]);
+				setMode("face");
+				Toast.error("相册已关闭号码牌找图");
+				return;
+			}
+			if (!response.ok) throw Error();
+			const page = await response.json();
+			const items = page.items.map((item: Photo) => ({...item, processed:true, isPublic:true}));
+			appending.current = more;
+			setMatchedPhotos(prev => more ? [...prev,...items] : items);
+			setBibResult({number:number.toUpperCase(),next:page.next});
+			if (!more && !items.length) Toast("未找到这个号码的公开照片");
+		} catch {
+			Toast.error("号码牌搜索失败，请重试");
+		} finally {
+			setIsSearching(false);
+			if (isTurnstileEnabled) resetTurnstile();
+		}
+	}
+
 	const resetTurnstile = () => {
 		setTurnstileToken(null);
 		setTurnstileWidgetKey((prev) => prev + 1);
@@ -413,28 +462,42 @@ export default function GuestWelcomePage() {
 							if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
 							event.preventDefault();
 							const tabs = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-							const index = event.key === "Home" ? 0 : event.key === "End" ? 1 : face ? 1 : 0;
+							const current = Array.from(tabs).findIndex(tab => tab.getAttribute("aria-selected") === "true");
+							const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length-1 :
+								(current + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
 							tabs[index]?.focus();
 							tabs[index]?.click();
-						}} className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
-						{(["face", "upper"] as const).map(value => {
-							const Icon = value === "face" ? ScanFace : Shirt;
+						}} className="grid grid-flow-col auto-cols-fr gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+						{(["face", "upper", "bib"] as const).map(value => {
+							if (value === "bib" && !bibEnabled) return null;
+							const Icon = value === "face" ? ScanFace : value === "bib" ? Hash : Shirt;
 							return <button key={value} role="tab" id={`tab-${value}`} aria-controls="search-panel" tabIndex={mode === value ? 0 : -1} aria-selected={mode === value} disabled={isSearching}
 								className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium ${mode === value ? "bg-white text-violet-700 dark:bg-zinc-700 dark:text-violet-200" : "text-zinc-500"}`}
 								onClick={() => {
 									if (mode === value) return;
-									stopCamera(); setSeed(null); setMode(value); setReferenceFile(null); setCropReady(false); setMatchedPhotos([]);
+									stopCamera(); setSeed(null); setBibResult(null); resetTurnstile(); setMode(value); setReferenceFile(null); setCropReady(false); setMatchedPhotos([]);
 									setIsGuestSelecting(false); setGuestSelectedIds([]);
-								}}><Icon size={18}/>{value === "face" ? "人脸识别" : "服饰识别"}</button>;
+								}}><Icon size={18} className={bibEnabled ? "hidden sm:block" : ""}/>{value === "face" ? "人脸识别" : value === "bib" ? "号码牌" : "服饰识别"}</button>;
 						})}
 					</div>
 					<section role="tabpanel" id="search-panel" aria-labelledby={`tab-${mode}`} className="space-y-5">
 					<header>
 						<p className="mb-2 truncate text-sm text-zinc-500">{albumTitle}</p>
-						<h1 className="text-2xl font-semibold tracking-tight">{referenceFile ? "调整搜索范围" : face ? "用人脸找照片" : "用上装找照片"}</h1>
-						<p className="mt-2 text-sm leading-6 text-zinc-500">{referenceFile ? `拖动图片，双指或滑杆缩放，让${face ? "一张清晰的正脸" : "一件完整的上装"}落在框内。` : seed ? "当前参考来自相册中选定的上装。" : face ? "拍摄或选择一张清晰的正脸照，在相册中找到自己。" : upperEnabled ? "拍摄或选择一张上装照片，查找穿着相似的照片。" : "此相册暂未开启服饰识别。"}</p>
+						<h1 className="text-2xl font-semibold tracking-tight">{mode === "bib" ? "用号码牌找照片" : referenceFile ? "调整搜索范围" : face ? "用人脸找照片" : "用上装找照片"}</h1>
+						<p className="mt-2 text-sm leading-6 text-zinc-500">{mode === "bib" ? "可输入 C1776 或 1776，保留开头的 0。只搜索公开照片。" : referenceFile ? `拖动图片，双指或滑杆缩放，让${face ? "一张清晰的正脸" : "一件完整的上装"}落在框内。` : seed ? "当前参考来自相册中选定的上装。" : face ? "拍摄或选择一张清晰的正脸照，在相册中找到自己。" : upperEnabled ? "拍摄或选择一张上装照片，查找穿着相似的照片。" : "此相册暂未开启服饰识别。"}</p>
 					</header>
-					{(face || upperEnabled) && <div className="space-y-5">
+					{mode === "bib" && bibEnabled && <form className="space-y-4" onSubmit={e=>{e.preventDefault(); void searchBib();}}>
+						<input aria-label="参赛号码" autoComplete="off" autoCapitalize="characters" placeholder="例如 C1776 或 1776" value={bibInput}
+							onChange={e=>setBibInput(e.target.value)} disabled={isSearching}
+							className="w-full rounded-xl border border-zinc-300 bg-transparent px-4 py-3 text-lg uppercase tracking-wide focus:outline-2 focus:outline-violet-500 dark:border-zinc-700"/>
+						{isTurnstileEnabled && <Turnstile key={turnstileWidgetKey} siteKey={turnstileSiteKey!}
+							onSuccess={setTurnstileToken} onExpire={()=>setTurnstileToken(null)}
+							onError={()=>{setTurnstileToken(null);Toast.error("人机验证失败");}}/>}
+						<Button className="w-full bg-violet-600 py-6 text-base text-white hover:bg-violet-700" disabled={isSearching || (isTurnstileEnabled && !turnstileToken)}>
+							{isSearching ? "正在查找…" : "查找照片"}
+						</Button>
+					</form>}
+					{(face || (mode==="upper" && upperEnabled)) && <div className="space-y-5">
 						{seed ? <>
 							<AlbumGarmentSearch key={seed.photo + seed.garment + (seed.ticket ?? "")} album={albumId} seed={seed} onMatches={showGarmentMatches}/>
 							<Button variant="outline" onClick={() => setSeed(null)}>更换参考照片</Button>
@@ -481,7 +544,7 @@ export default function GuestWelcomePage() {
 							<div className="space-y-3">
 								<input hidden ref={captureRef} type="file" accept="image/*" aria-label="拍照" capture={face ? "user" : "environment"} onChange={selectPhoto} />
 								<div className={(allowPhotoUpload || !face) ? "grid grid-cols-2 gap-3" : "grid"}>
-									<button type="button" className={photoActionClass} onClick={() => isMobile ? captureRef.current?.click() : startDesktopCamera()}>
+									<button type="button" className={photoActionClass} onClick={() => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ? captureRef.current?.click() : startDesktopCamera()}>
 										<Video aria-hidden className="size-6 text-violet-600 dark:text-violet-400" />
 										{face ? "拍摄自拍" : "拍摄上装"}
 									</button>
@@ -558,8 +621,8 @@ export default function GuestWelcomePage() {
 						<div ref={resultsRef} className="scroll-mt-20 space-y-6 animate-in slide-in-from-bottom-4 duration-500">
 							<div className="flex items-center gap-3 border-b border-violet-100 dark:border-violet-900 pb-4">
 								<UserSearch className="w-6 h-6 text-violet-500" />
-								<h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-									{face ? "我的照片" : "上装相似的照片"}
+								<h2 className="min-w-0 break-all text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+									{mode === "bib" ? bibResult?.number : face ? "我的照片" : "上装相似的照片"}
 								</h2>
 								<span className="bg-violet-100 dark:bg-violet-900 text-violet-600 dark:text-violet-400 text-sm font-bold px-4 py-1.5 rounded-full shadow-sm ml-auto">
 									{matchedPhotos.length} 张匹配照片
@@ -632,7 +695,7 @@ export default function GuestWelcomePage() {
 										}}
 									>
 										<img
-											src={photo.viewUrl}
+											src={photo.previewUrl || photo.viewUrl}
 											alt="匹配的照片"
 											className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
 										/>
@@ -679,6 +742,7 @@ export default function GuestWelcomePage() {
 									</div>
 								))}
 							</div>
+							{mode === "bib" && bibResult?.next && <Button variant="outline" disabled={isSearching || (isTurnstileEnabled && !turnstileToken)} onClick={()=>searchBib(true)}>加载更多</Button>}
 						</div>
 					)}
 

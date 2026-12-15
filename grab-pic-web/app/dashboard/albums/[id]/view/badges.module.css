@@ -1,0 +1,71 @@
+.badges {
+	position: absolute;
+	inset: auto 4px 8px;
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	white-space: nowrap;
+}
+
+.compact, .shortNumber, .dots {
+	display: none;
+}
+
+/* Three full labels do not fit in the five-column desktop grid. */
+@container (width < 350px) {
+	.badges:has(> :nth-child(3)) > * {
+		padding-inline: 3px;
+		gap: 2px;
+	}
+	.badges:has(> :nth-child(3)) .full {
+		display: none;
+	}
+	.badges:has(> :nth-child(3)) .compact {
+		display: inline;
+	}
+}
+
+@container (width < 216px) {
+	.caption { display: none; }
+	.dots { display: inline; }
+	.badges > * {
+		padding-inline: 3px;
+		gap: 2px;
+	}
+	.full {
+		display: none;
+	}
+	.compact {
+		display: inline;
+	}
+	.badges:has(> :nth-child(3)) .number {
+		display: none;
+	}
+	.badges:has(> :nth-child(3)) .shortNumber {
+		display: inline;
+	}
+}
+
+@container (width < 156px) {
+	.badges {
+		gap: 2px;
+	}
+	.badges:has(> :nth-child(3)) > * {
+		padding-inline: 2px;
+		gap: 1px;
+	}
+	.number {
+		display: none;
+	}
+	.shortNumber {
+		display: inline;
+	}
+}
+
+@container (216px <= width < 240px) {
+	.badges:has(> :nth-child(3)) svg {
+		display: none;
+	}
+}

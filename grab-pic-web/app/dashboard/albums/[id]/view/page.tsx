@@ -1,5 +1,7 @@
 "use client";
+import styles from "./badges.module.css";
 import { useGarmentPicker } from "@/components/AlbumGarmentSearch";
+import { BibSettings, useBibEditor, type BibCounts } from "@/components/BibSettings";
 import { UpperSettings, type PhotoScans } from "@/components/UpperSearch";
 
 import { useEffect, useState } from "react";
@@ -19,6 +21,7 @@ import {
 	Eye,
 	EyeOff,
 	Shirt,
+	Hash,
 	Download,
 	Trash2,
 	CheckSquare,
@@ -46,10 +49,12 @@ interface Photo {
 function UpperScanBadge({ scan }: { scan?: PhotoScans[string] }) {
 	if (!scan || scan.status === "failed") return null;
 	const complete = scan.status === "done" || scan.status === "no_upper";
+	const label = complete ? `上衣 ${scan.count} 件` : "上衣扫描中";
 	return (
-		<span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-teal-500 bg-teal-700 px-2 py-1 text-[10px] font-bold text-white">
+		<span title={label} aria-label={label} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-teal-500 bg-teal-700 px-2 py-1 text-[10px] font-bold text-white">
 			<Shirt className="size-3" />
-			{complete ? `上衣 ${scan.count} 件` : "扫描中"}
+			<span className={styles.full}>{complete ? label : "扫描中"}</span>
+			<span className={styles.compact}>{complete ? <><span className={styles.caption}>上衣 </span>{scan.count}</> : <><span className={styles.caption}>扫描中</span><span className={styles.dots}>…</span></>}</span>
 		</span>
 	);
 }
@@ -68,6 +73,9 @@ export default function AlbumViewPage() {
 	const [isLoading, setIsLoading] = useState(true);
 
 	const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
+	const [bibCounts, setBibCounts] = useState<BibCounts | null>(null);
+	const bibEnabled = bibCounts !== null;
+	const bib = useBibEditor(albumId, bibEnabled ? selectedPhoto?.id : undefined);
 	const picker = useGarmentPicker(albumId, selectedPhoto);
 	const [imageDims, setImageDims] = useState({ width: 1, height: 1 });
 	const [showBoxes, setShowBoxes] = useState(false);
@@ -358,6 +366,7 @@ export default function AlbumViewPage() {
 									</select>
 								</label>
 								<UpperSettings key={albumId} album={albumId} onScans={setScans} />
+								<BibSettings key={"bib"+albumId} album={albumId} onCounts={setBibCounts} revision={bib.revision + revision}/>
 							</div>
 						</div>
 
@@ -485,7 +494,7 @@ export default function AlbumViewPage() {
 										setShowBoxes(false);
 									}
 								}}
-								className={`group relative aspect-square bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-hidden shadow-sm transition-all cursor-pointer
+								className={`group relative aspect-square [container-type:inline-size] bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-hidden shadow-sm transition-all cursor-pointer
                                     ${selectedPhotoIds.includes(photo.id) ? "ring-4 ring-violet-500 scale-[0.98]" : "border border-zinc-200 dark:border-zinc-700 hover:border-violet-400"}`}
 							>
 								<Image
@@ -527,10 +536,10 @@ export default function AlbumViewPage() {
 									</span>
 								</div>
 
-								<div className="absolute bottom-2 right-2 left-2 flex flex-wrap items-center justify-center gap-1">
+								<div className={styles.badges}>
 									{!photo.processed && !photo.isPublic ? (
-										<span className="flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[10px] font-bold bg-amber-500/90 text-white backdrop-blur-md shadow-sm border border-amber-400">
-											<Loader2 className="w-3 h-3 animate-spin" /> 正在扫描…
+										<span title="人脸扫描中" aria-label="人脸扫描中" className="flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[10px] font-bold bg-amber-500/90 text-white backdrop-blur-md shadow-sm border border-amber-400">
+											<Loader2 className="w-3 h-3 animate-spin" /><span className={styles.full}>正在扫描…</span><span className={styles.compact}><span className={styles.caption}>扫描中</span><span className={styles.dots}>…</span></span>
 										</span>
 									) : (
 										photo.processed && (
@@ -544,15 +553,24 @@ export default function AlbumViewPage() {
 														setShowBoxes(true);
 													}
 												}}
+												aria-label={`已扫描（${photo.faceCount || 0} 人）`}
+												title={`已扫描（${photo.faceCount || 0} 人）`}
 												className="flex items-center gap-1.5 py-1 px-3 rounded-full text-[10px] font-bold bg-violet-600 text-white hover:bg-violet-700 transition-colors shadow-lg border border-violet-400"
 											>
 												<UserSearch className="w-3 h-3" />
-												已扫描（{photo.faceCount || 0}{" "}
-												人）
+												<span className={styles.full}>已扫描（{photo.faceCount || 0} 人）</span>
+												<span className={styles.compact}><span className={styles.caption}>人脸 </span>{photo.faceCount || 0}</span>
 											</button>
 										)
 									)}
 									<UpperScanBadge scan={scans[photo.id]} />
+									{bibCounts?.[photo.id] !== undefined && (
+										<span title={`参赛号（${bibCounts[photo.id]}）`} aria-label={`参赛号（${bibCounts[photo.id]}）`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-300 px-2 py-1 text-[10px] font-bold text-zinc-950">
+											<Hash className="size-3" aria-hidden="true" />
+											<span className={styles.number}>参赛号（{bibCounts[photo.id]}）</span>
+											<span className={styles.shortNumber}>{bibCounts[photo.id]}</span>
+										</span>
+									)}
 								</div>
 							</div>
 						))}
@@ -619,11 +637,11 @@ export default function AlbumViewPage() {
 
 			{selectedPhoto && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-in fade-in duration-300">
-					<div className="relative max-w-5xl w-full bg-zinc-900 rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex flex-col max-h-[90vh]">
+					<div className="relative max-w-5xl w-full bg-zinc-900 rounded-2xl overflow-y-auto shadow-2xl border border-zinc-800 flex flex-col max-h-[90vh] [&>*]:shrink-0">
 						<div className="flex flex-wrap justify-between items-center gap-3 p-4 sm:p-6 border-b border-zinc-800">
 							<div>
 								<h3 className="text-white font-bold text-lg">
-									人脸检测
+									照片标记
 								</h3>
 								<p className="text-zinc-400 text-xs mt-0.5">
 									作者：{selectedPhoto.photographerName || "未署名"} · {selectedPhoto.faceCount} 张人脸
@@ -724,7 +742,8 @@ export default function AlbumViewPage() {
 							</div>
 						</div>
 
-						<div className="relative flex-1 flex justify-center items-center bg-black overflow-hidden p-4 min-h-[50vh]">
+						{bibEnabled && bib.panel}
+						<div className="relative flex justify-center items-center bg-black p-4">
 							<div className="relative inline-block max-w-full max-h-full">
 								<img
 									src={selectedPhoto.viewUrl}
@@ -742,6 +761,7 @@ export default function AlbumViewPage() {
 									<div key={id} data-garment-box className="pointer-events-none absolute rounded border-2 border-teal-400 bg-teal-400/10"
 										style={{left: x * 100 + "%", top: y * 100 + "%", width: width * 100 + "%", height: height * 100 + "%"}} />
 								))}
+								{bibEnabled && bib.boxes}
 								{showBoxes &&
 									selectedPhoto.faceBoxes?.map((boxStr, idx) => {
 										const box = JSON.parse(boxStr);

@@ -1,8 +1,8 @@
 # GrabPic
 
-Production uses one five-container Pod in Devtron. See [production values, required Secrets and release steps](deploy/devtron/README.md).
+Production uses one six-container Pod in Devtron. See [production values, required Secrets and release steps](deploy/devtron/README.md).
 
-Photo sharing for events, with face search. A host uploads every photo from the event into one album and shares a single link. Guests open the link, take a selfie, and get back only the photos they appear in.
+Photo sharing for events, with face search. Optional [race bib search](ai-bib-worker/README.md) is disabled per album by default. A host uploads every photo from the event into one album and shares a single link. Guests open the link, take a selfie, and get back only the photos they appear in.
 
 Live at [grab-pic.vercel.app](https://grab-pic.vercel.app/).
 

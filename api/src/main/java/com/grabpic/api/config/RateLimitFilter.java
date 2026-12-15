@@ -87,7 +87,7 @@ public class RateLimitFilter implements Filter {
                 reject(httpRes, "Album service capacity exceeded.");
                 return;
             }
-        } else if (path.contains("/guest/search-results") || path.endsWith("/guest/upper/search") || path.endsWith("/guest/upper/reference")) {
+        } else if (path.contains("/guest/search-results") || path.endsWith("/guest/bib/search") || path.endsWith("/guest/upper/search") || path.endsWith("/guest/upper/reference")) {
             if (!tryConsume("rl:" + ip + ":guest-search", 5, 5)) {
                 reject(httpRes, "Too many search requests. Please wait a moment.");
                 return;

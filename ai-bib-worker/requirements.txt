@@ -1,0 +1,6 @@
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.32.0
+numpy>=2,<3
+pillow>=11,<14
+psycopg2-binary>=2.9,<3
+boto3>=1.35,<2

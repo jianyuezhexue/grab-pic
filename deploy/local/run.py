@@ -36,15 +36,18 @@ def local_env():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service", choices=["init", "issuer", "api", "web", "face", "worker", "upper"])
+    parser.add_argument("service", choices=["init", "issuer", "api", "web", "face", "worker", "upper", "bib"])
     parser.add_argument("--python", help="Python executable for the selected worker")
     args = parser.parse_args()
     work = ROOT / ("ai-garment-worker" if args.service == "upper" else "ai-face-worker")
+    if args.service == "bib":
+        work = ROOT / "ai-bib-worker"
     python = str(Path(args.python).absolute() if args.python else work / ".venv/bin/python")
     commands = {
         "init": (ROOT, [python, str(ROOT / "deploy/local/init.py")]),
         "face": (work, [python, "-m", "uvicorn", "api:app", "--host", HOST, "--port", "15000"]),
         "upper": (work, [python, "-m", "uvicorn", "service:app", "--host", HOST, "--port", "15012"]),
+        "bib": (work, [python, "main.py"]),
         "worker": (work, [python, "main.py"]),
         "web": (ROOT / "grab-pic-web", ["npm", "run", "dev", "--", "--hostname", HOST, "-p", "13003"]),
         "api": (ROOT / "api", ["./mvnw", "spring-boot:run", "-Dspring-boot.run.arguments=--server.address=127.0.0.1"]),

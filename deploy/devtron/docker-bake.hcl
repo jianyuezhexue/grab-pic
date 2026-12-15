@@ -3,7 +3,7 @@ variable "NEXT_PUBLIC_TURNSTILE_SITE_KEY" { default = "" }
 variable "HF_ENDPOINT" { default = "https://hf-mirror.com" }
 
 group "default" {
-  targets = ["web", "face", "garment"]
+  targets = ["web", "face", "garment", "bib"]
 }
 
 target "web" {
@@ -28,4 +28,10 @@ target "garment" {
   cache-from = ["type=registry,ref=harbor.buildingblock.top/devtron/grabpic-garment:moda-v1"]
   platforms = ["linux/amd64"]
   tags      = ["harbor.buildingblock.top/devtron/grabpic-garment:moda-v1"]
+}
+
+target "bib" {
+  context = "ai-bib-worker"
+  platforms = ["linux/amd64"]
+  tags = ["harbor.buildingblock.top/devtron/grabpic-bib:v1"]
 }

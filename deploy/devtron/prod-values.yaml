@@ -122,6 +122,17 @@ containers:
     resources:
       requests: {cpu: "500m", memory: 2Gi}
       limits: {cpu: "2", memory: 4Gi}
+  - name: bib
+    image: harbor.buildingblock.top/devtron/grabpic-bib:v1
+    imagePullPolicy: Always
+    envFrom:
+      - secretRef: {name: grabpic-db-5}
+      - secretRef: {name: grabpic-storage-5}
+    env:
+      - {name: BIB_IDLE_SECONDS, value: "300"}
+    resources:
+      requests: {cpu: "100m", memory: 128Mi}
+      limits: {cpu: "1", memory: 1Gi}
 EnvVariables:
   - {name: UPPER_ENCODER_URL, value: "http://127.0.0.1:5012"}
   - {name: PHOTO_QUEUE_PROVIDER, value: smq}
