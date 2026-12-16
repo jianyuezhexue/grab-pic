@@ -19,12 +19,14 @@ public class AlbumUploadService {
     private final PhotoRepository photoRepository;
     private final SharedAlbumRepository albumRepository;
     private final S3StorageService s3StorageService;
+    private final AdminService admins;
     private final long hostPhotoLimit;
     private static final long MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024;
 
     public AlbumUploadService(JdbcTemplate db, PhotoRepository photos, SharedAlbumRepository albums,
-            S3StorageService storage, @Value("${GRABPIC_HOST_PHOTO_LIMIT:500}") long limit) {
+            S3StorageService storage, AdminService admins, @Value("${GRABPIC_HOST_PHOTO_LIMIT:500}") long limit) {
         this.db = db;
+        this.admins = admins;
         photoRepository = photos;
         albumRepository = albums;
         s3StorageService = storage;
@@ -39,6 +41,18 @@ public class AlbumUploadService {
         if (!VALID_STORAGE_KEY_PATTERN.matcher(storageUrl).matches()) return false;
         String expectedPrefix = "albums/" + expectedAlbumId.toString() + "/";
         return storageUrl.startsWith(expectedPrefix);
+    }
+
+    public int allowedCount(String owner, int requested) {
+        if (admins.isAdmin(owner)) return requested;
+        long used = photoRepository.countByAlbumHostId(owner);
+        return used >= hostPhotoLimit ? 0 : (int) Math.min(requested, hostPhotoLimit - used);
+    }
+
+    public String quotaMessage() {
+        return "You have reached the maximum of " + hostPhotoLimit
+                + " photos. Please delete old photos to free up space, "
+                + "or contact shahir.a@outlook.com for assistance.";
     }
 
     @Transactional
@@ -73,12 +87,9 @@ public class AlbumUploadService {
                 return request.getPhotos().size();
             }
         }
-        long totalUserPhotos = photoRepository.countByAlbumHostId(owner);
         int incoming = request.getPhotos().size();
-        if (totalUserPhotos + incoming > hostPhotoLimit) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot save " + incoming + " photos. You already have " + totalUserPhotos
-                            + " of " + hostPhotoLimit + " allowed. "
-                            + "Please delete old photos or contact shahir.a@outlook.com for assistance.");
+        if (allowedCount(owner, incoming) < incoming) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, quotaMessage());
         }
 
         for (var item : request.getPhotos()) {

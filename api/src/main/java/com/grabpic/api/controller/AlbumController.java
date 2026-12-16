@@ -14,7 +14,6 @@ import com.grabpic.api.service.PhotoProcessingOutbox;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -102,14 +101,7 @@ public class AlbumController {
 
     private static final int MAX_UPLOAD_BATCH = 50;
     private static final long MAX_PHOTO_SIZE_BYTES = 10 * 1024 * 1024;
-    @Value("${GRABPIC_HOST_PHOTO_LIMIT:500}")
-    private long hostPhotoLimit;
     private static final int MAX_GUEST_SEARCH_RESULTS_IDS = 500;
-    private String quotaMessage() {
-        return "You have reached the maximum of " + hostPhotoLimit
-            + " photos. Please delete old photos to free up space, "
-            + "or contact shahir.a@outlook.com for assistance.";
-    }
 
     @PostMapping("/{albumId}/upload-urls")
     public ResponseEntity<?> getUploadUrls(
@@ -142,11 +134,10 @@ public class AlbumController {
             }
         }
 
-        long totalUserPhotos = photoRepository.countByAlbumHostId(jwt.getSubject());
-        if (totalUserPhotos >= hostPhotoLimit) {
-            return ResponseEntity.badRequest().body(quotaMessage());
+        int allowed = uploads.allowedCount(jwt.getSubject(), fileSizes.size());
+        if (allowed == 0) {
+            return ResponseEntity.badRequest().body(uploads.quotaMessage());
         }
-        int allowed = (int) Math.min(fileSizes.size(), hostPhotoLimit - totalUserPhotos);
         List<Long> allowedSizes = fileSizes.subList(0, allowed);
 
         return ResponseEntity.ok(s3StorageService.generateBatchUploadUrls(albumId, allowedSizes));

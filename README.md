@@ -247,7 +247,18 @@ On startup `S3StorageService` applies a lifecycle rule that aborts incomplete mu
 
 Photo view URLs are CloudFront signed URLs with a 7-hour expiry when `CLOUDFRONT_DOMAIN`, `CLOUDFRONT_KEY_PAIR_ID`, and `CLOUDFRONT_PRIVATE_KEY_STRING` are set. That cuts S3 egress and serves from an edge location. Without them the service falls back to S3 presigned URLs.
 
-The 500-photo-per-user quota is checked twice, once when handing out presigned upload URLs and again when saving photo metadata, with a maximum of 50 URLs per request.
+The API checks the per-user quota (`GRABPIC_HOST_PHOTO_LIMIT`, default 500 across all albums) when issuing upload URLs and again when saving photo metadata. Enabled admins can exceed this quota in their own albums. The 50-photo batch and 10 MB file limits still apply.
+
+Flyway V10 creates an empty `admins` table. Use the Casdoor JWT `sub` (the same ID as `shared_albums.host_id`) for authorization. Email is a case-insensitive unique contact field. Changes take effect on the next quota check.
+
+```sql
+-- Grant access
+INSERT INTO admins (user_id, email, remark)
+VALUES ('<casdoor-sub>', 'admin@example.com', 'Album administrator');
+
+-- Disable access while retaining the record
+UPDATE admins SET enabled = false WHERE user_id = '<casdoor-sub>';
+```
 
 Upload size is enforced in three places:
 
