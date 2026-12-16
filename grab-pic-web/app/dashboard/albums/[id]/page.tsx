@@ -1,6 +1,4 @@
 "use client";
-import { BibSettings } from "@/components/BibSettings";
-import { UpperSettings } from "@/components/UpperSearch";
 
 import { useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -231,8 +229,6 @@ export default function AlbumUploadPage() {
 	return (
 		<div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 p-6 lg:p-10">
 			<div className="max-w-6xl mx-auto space-y-6">
-                <UpperSettings album={albumId}/>
-                <BibSettings key={albumId} album={albumId}/>
 				<button
 					onClick={() => router.push("/dashboard")}
 					className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
