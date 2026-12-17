@@ -64,9 +64,14 @@ async function main() {
     await mobile.getByRole("button", {name: "更换照片"}).click();
     await mobile.getByLabel("选择参考照片").setInputFiles(REFERENCE);
     await mobile.getByLabel("缩放", {exact:true}).fill("2");
+    await mobile.getByText("调整匹配灵敏度").click();
+    const threshold = mobile.getByRole("slider", {name: "匹配阈值"});
+    assert.equal(await threshold.inputValue(), "0.55");
+    await threshold.fill("0.61");
     await mobile.route("**/ai/search", async route => {
       const bytes = route.request().postDataBuffer();
       assert.ok(bytes.includes(Buffer.from('filename="face.jpg"')));
+      assert.ok(bytes.includes(Buffer.from('name="match_threshold"\r\n\r\n0.61')));
       assert.ok(bytes.length < fs.statSync(REFERENCE).size);
       await route.fulfill({json:{matched_photo_ids:[]}});
     });
@@ -99,7 +104,9 @@ async function main() {
       res.url().endsWith("/upper/reference"),
     );
     await mobile.getByRole("button", { name: "搜索相册" }).click();
-    const matches = await (await response).json();
+    const reference = await response;
+    assert.ok(reference.request().postDataBuffer().includes(Buffer.from('name="match_threshold"\r\n\r\n0.61')));
+    const matches = await reference.json();
     fs.writeFileSync(
       ARTIFACTS + "/reference-photo-ids.json",
       JSON.stringify(matches.map((m) => m.photo)),
@@ -118,6 +125,7 @@ async function main() {
     const next = await nextSearch;
     assert.equal(next.status(), 200);
     const payload = next.request().postDataJSON();
+    assert.equal(payload.match_threshold, 0.61);
     assert.equal(payload.photo, marked.photo);
     assert.equal(payload.ticket, marked.ticket);
     const regionsResponse = await guest.request.get(WEB + "/api/albums/" + ALBUM + "/guest/upper/photos/" + payload.photo + "?ticket=" + payload.ticket);
@@ -177,6 +185,14 @@ async function main() {
     await mobile.getByRole("heading", {name:"上装相似的照片"}).waitFor();
     assert.equal(await mobile.getByRole("tab", {name:"服饰识别"}).getAttribute("aria-selected"), "true");
     assert.equal(await mobile.getByAltText("全屏查看").count(), 0);
+    await mobile.getByText("调整匹配灵敏度").click();
+    assert.equal(await threshold.inputValue(), "0.61");
+    await threshold.fill("0.35");
+    const repeated = mobile.waitForResponse(r => r.url().endsWith("/upper/search"));
+    await mobile.getByRole("button", {name:"重新搜索", exact:true}).click();
+    const strict = await repeated;
+    assert.equal(strict.status(), 200);
+    assert.equal(strict.request().postDataJSON().match_threshold, 0.35);
     console.log(
       "PASS owner point-search, guest crop-search, protected result, mobile download; results:",
       matches.length,

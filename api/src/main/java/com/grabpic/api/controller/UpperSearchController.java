@@ -1,5 +1,6 @@
 package com.grabpic.api.controller;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.grabpic.api.service.S3StorageService;
 import com.grabpic.api.service.TurnstileService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,11 +30,11 @@ public class UpperSearchController {
     private final TurnstileService bots;
     private final StringRedisTemplate redis;
     private final RestClient encoder;
-    private final double threshold;
+    private final double defaultMaxDistance;
 
     public UpperSearchController(JdbcTemplate db, S3StorageService storage, TurnstileService bots,
             StringRedisTemplate redis, @Value("${upper.encoder-url:http://127.0.0.1:5012}") String url,
-            @Value("${upper.min-cosine:0.66}") double threshold) {
+            @Value("${upper.min-cosine:0.66}") double minCosine) {
         this.db=db;
         this.storage=storage;
         this.bots=bots;
@@ -42,7 +43,7 @@ public class UpperSearchController {
         transport.setConnectTimeout(Duration.ofSeconds(3));
         transport.setReadTimeout(Duration.ofSeconds(90));
         this.encoder=RestClient.builder().baseUrl(url).requestFactory(transport).build();
-        this.threshold=threshold;
+        this.defaultMaxDistance=1-minCosine;
     }
     static ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
     private boolean owner(UUID album, Jwt jwt) {
@@ -124,21 +125,31 @@ public class UpperSearchController {
         if (!owner(album,jwt) && !bots.isHuman(req.getHeader("X-Turnstile-Token"),req.getRemoteAddr()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
-    record Seed(UUID photo,UUID garment,UUID ticket) {}
+    // The face slider's default (0.55) represents the configured garment cutoff.
+    double maxDistance(Double matchThreshold) {
+        if (matchThreshold == null) return defaultMaxDistance;
+        if (!Double.isFinite(matchThreshold) || matchThreshold < 0.35 || matchThreshold > 0.65)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return Math.clamp(defaultMaxDistance + (matchThreshold - 0.55), 0.0, 2.0);
+    }
+    record Seed(UUID photo,UUID garment,UUID ticket,@JsonProperty("match_threshold") Double matchThreshold) {}
     record Match(UUID photo,UUID garment,Float[] box,String viewUrl,String previewUrl,UUID ticket) {}
     @PostMapping("/guest/upper/search")
     public List<Match> search(@PathVariable UUID album,@AuthenticationPrincipal Jwt jwt,@RequestBody Seed seed,HttpServletRequest req) {
         checkSearch(album,jwt,req);
+        double distance = maxDistance(seed.matchThreshold);
         checkSeed(album,seed.photo,jwt,seed.ticket);
         var vectors=db.queryForList("SELECT embedding::text FROM photo_upper_embeddings WHERE photo_id=? AND id=? AND version=1",
             String.class,seed.photo,seed.garment);
         if(vectors.isEmpty()) throw missing();
-        return rank(album,vectors.getFirst(),seed.photo);
+        return rank(album,vectors.getFirst(),seed.photo,distance);
     }
     @PostMapping("/guest/upper/reference")
     public List<Match> reference(@PathVariable UUID album,@AuthenticationPrincipal Jwt jwt,@RequestParam MultipartFile file,
+            @RequestParam(name="match_threshold",required=false) Double matchThreshold,
             HttpServletRequest req, jakarta.servlet.http.HttpServletResponse response) throws IOException {
         checkSearch(album,jwt,req);
+        double distance = maxDistance(matchThreshold);
         if(file.isEmpty() || file.getSize()>5*1024*1024) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
         double[] vector;
         try {
@@ -151,9 +162,9 @@ public class UpperSearchController {
             return List.of();
         }
         if(vector.length!=768) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
-        return rank(album,Arrays.toString(vector),null);
+        return rank(album,Arrays.toString(vector),null,distance);
     }
-    private List<Match> rank(UUID album,String vector,UUID exclude) {
+    private List<Match> rank(UUID album,String vector,UUID exclude,double maxDistance) {
         return db.query("""
             SELECT * FROM (SELECT DISTINCT ON (p.id) p.id,p.storage_url,e.bbox,p.thumbnail_key,e.id AS garment,e.embedding <=> ?::vector AS distance
             FROM photo_upper_embeddings e JOIN photos p ON p.id=e.photo_id JOIN shared_albums a ON a.id=p.album_id
@@ -165,6 +176,6 @@ public class UpperSearchController {
                 String original = storage.generateViewUrl(r.getString(2));
                 String preview = r.getString(4)==null ? original : storage.generateViewUrl(r.getString(4));
                 return new Match(photo,r.getObject("garment",UUID.class),(Float[])r.getArray(3).getArray(),original,preview,ticket);
-            },vector,album,exclude,1-threshold);
+            },vector,album,exclude,maxDistance);
     }
 }

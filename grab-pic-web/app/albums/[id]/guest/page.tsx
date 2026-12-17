@@ -41,6 +41,7 @@ interface Photo {
 	garment?: string;
 }
 
+const DEFAULT_MATCH_THRESHOLD = 0.55;
 const photoActionClass = "flex min-h-24 flex-col items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white px-2 text-sm font-semibold hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-600 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700";
 
 export default function GuestWelcomePage() {
@@ -67,12 +68,12 @@ export default function GuestWelcomePage() {
 	const [loadFailed, setLoadFailed] = useState(false);
 
 	const [referenceFile, setReferenceFile] = useState<File | null>(null);
-	const [seed, setSeed] = useState<GarmentSeed | null>(() => {
+	const [seed, setSeed] = useState<(GarmentSeed & {match_threshold: number}) | null>(() => {
 		if (typeof window === "undefined") return null;
 		const params = new URLSearchParams(window.location.search);
 		const photo = params.get("photo");
 		const garment = params.get("garment");
-		return photo && garment ? {photo, garment} : null;
+		return photo && garment ? {photo, garment, match_threshold: DEFAULT_MATCH_THRESHOLD} : null;
 	});
 	const [mode, setMode] = useState<"face" | "upper" | "bib">(seed ? "upper" : "face");
 	const [bibEnabled, setBibEnabled] = useState(false);
@@ -83,7 +84,7 @@ export default function GuestWelcomePage() {
 	const cropRef = useRef<CropHandle>(null);
 	const cameraRequest = useRef(0);
 	const face = mode === "face";
-	const [matchThreshold, setMatchThreshold] = useState(0.55);
+	const [matchThreshold, setMatchThreshold] = useState(DEFAULT_MATCH_THRESHOLD);
 	const [isSearching, setIsSearching] = useState(false);
 
 	const [fullScreenPhoto, setFullScreenPhoto] = useState<Photo | null>(null);
@@ -239,7 +240,7 @@ export default function GuestWelcomePage() {
 		setMatchedPhotos([]);
 		setIsGuestSelecting(false);
 		setGuestSelectedIds([]);
-		setSeed(target);
+		setSeed({...target, match_threshold: matchThreshold});
 		document.getElementById("tab-upper")?.scrollIntoView({block: "nearest"});
 	};
 
@@ -362,6 +363,7 @@ export default function GuestWelcomePage() {
 		try {
 			const formData = new FormData();
 			formData.append("file", await cropRef.current.exportImage());
+			formData.append("match_threshold", matchThreshold.toFixed(2));
 			if (!face) {
 				const response = await fetch(`/api/albums/${albumId}/guest/upper/reference`, {
 					method: "POST", body: formData, headers: turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {},
@@ -372,7 +374,6 @@ export default function GuestWelcomePage() {
 				return;
 			}
 			formData.append("album_id", albumId);
-			formData.append("match_threshold", matchThreshold.toFixed(2));
 			const headers: Record<string, string> = {};
 			if (turnstileToken) {
 				headers["X-Turnstile-Token"] = turnstileToken;
@@ -499,7 +500,7 @@ export default function GuestWelcomePage() {
 					</form>}
 					{(face || (mode==="upper" && upperEnabled)) && <div className="space-y-5">
 						{seed ? <>
-							<AlbumGarmentSearch key={seed.photo + seed.garment + (seed.ticket ?? "")} album={albumId} seed={seed} onMatches={showGarmentMatches}/>
+							<AlbumGarmentSearch key={seed.photo + seed.garment + (seed.ticket ?? "") + seed.match_threshold} album={albumId} seed={seed} onMatches={showGarmentMatches}/>
 							<Button variant="outline" onClick={() => setSeed(null)}>更换参考照片</Button>
 						</> : isCameraOpen && !referenceFile ? (
 							<div className="space-y-4">
@@ -562,7 +563,7 @@ export default function GuestWelcomePage() {
 							</div>
 						)}
 
-						{face && referenceFile && <details className="space-y-2"><summary className="cursor-pointer text-sm text-zinc-500">调整匹配灵敏度</summary>
+						{(referenceFile || seed) && <details className="space-y-2"><summary className="cursor-pointer text-sm text-zinc-500">调整匹配灵敏度</summary>
 							<div className="flex items-center justify-between text-sm">
 								<label htmlFor="match-threshold" className="font-medium">匹配阈值</label>
 								<output htmlFor="match-threshold" className="tabular-nums">{matchThreshold.toFixed(2)}</output>
@@ -583,6 +584,11 @@ export default function GuestWelcomePage() {
 								<span>更多结果</span>
 							</div>
 						</details>}
+
+						{seed && seed.match_threshold !== matchThreshold && (
+							<Button className="w-full bg-violet-600 py-6 text-base font-bold text-white hover:bg-violet-700"
+								onClick={() => searchFromPhoto(seed)}>重新搜索</Button>
+						)}
 
 						{referenceFile && isTurnstileEnabled && (
 							<div className="flex justify-center my-4">
