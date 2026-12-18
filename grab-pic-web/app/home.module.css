@@ -171,10 +171,57 @@
 .guide li { padding-inline: 16px; }
 .guide li span { display: block; font-size: 32px; font-weight: 800; color: var(--blue); margin-bottom: 10px; }
 .guide .action { margin: 40px auto 0; }
+.contact {
+	background: radial-gradient(ellipse 56% 110% at 75% 40%, #8abaff40, transparent), var(--soft);
+}
+.contact .wrap, .contacts, .channel, .channel button, .intro h2 {
+	display: flex;
+	align-items: center;
+}
+.contact .wrap { justify-content: space-between; gap: 36px; }
+.intro { max-width: 27em; }
+.intro h2 { margin-bottom: 14px; gap: 18px; }
+.intro svg { width: 3.6em; color: var(--blue); }
+.intro p { color: var(--muted); line-height: 1.9; text-wrap: pretty; }
+.contacts {
+	background: var(--paper);
+	border-radius: 24px;
+	padding: 28px clamp(24px, 3vw, 40px);
+	gap: clamp(20px, 3vw, 44px);
+	width: 52%;
+	min-width: 514px;
+}
+.channels { flex: 1; display: grid; gap: 26px; }
+.channel { gap: 14px; }
+.channel > svg { flex: none; color: var(--blue); }
+.channel p, .contacts figcaption { font-size: 13px; color: var(--muted); }
+.channel a { font-size: 17px; font-weight: 600; user-select: all; overflow-wrap: anywhere; }
+.channel a:hover { color: var(--blue); text-decoration: underline; }
+.channel button {
+	margin-left: auto;
+	gap: 5px;
+	flex: none;
+	font-size: 13px;
+	font-weight: 500;
+	background: var(--soft);
+	color: var(--blue);
+	border-radius: 24px;
+	padding: 9px 13px;
+}
+.channel button:hover { background: color-mix(in srgb, var(--blue) 14%, var(--paper)); }
+.contacts figure { flex: none; text-align: center; }
+.contacts figure img {
+	width: 137px;
+	padding: 10px;
+	background: white;
+	border-radius: 12px;
+	margin-bottom: 6px;
+}
 .page footer .wrap { display: flex; align-items: center; justify-content: space-between; padding-block: 30px; color: var(--muted); font-size: 14px; }
 .page footer a { padding: 10px; border-radius: 100%; background: var(--paper); }
 
 @media (max-width: 1080px) {
+	.contacts { padding-inline: 24px; gap: 24px; }
 	.grid { gap: 16px; }
 	.method { padding: 22px; }
 	.actions { gap: 10px; }
@@ -200,6 +247,10 @@
 	.events .grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 	.guide li { padding-inline-start: 50px; position: relative; }
 	.guide li span { position: absolute; left: 0; top: -4px; font-size: 26px; }
+	.contact .wrap { flex-direction: column; gap: 26px; }
+	.intro { text-align: center; }
+	.intro h2 { justify-content: center; }
+	.contacts { width: min(100%, 560px); min-width: 0; }
 }
 @media (max-width: 600px) {
 	.wrap { width: calc(100% - 40px); }
@@ -221,6 +272,14 @@
 	.grid p { font-size: 14px; }
 	.method { padding: 20px; }
 	.note { font-size: 12px; }
+	.intro h2 { margin-bottom: 10px; }
+	.intro p { font-size: 14px; text-wrap: balance; }
+	.contacts { flex-direction: column; padding: 24px 5vw; }
+	.contacts figure img { width: 180px; padding: 12px; }
+	.channels { width: 100%; gap: 20px; }
+	.channel { gap: 9px; }
+	.channel a { font-size: min(4vw, 16px); }
+	.channel button { padding: 10px; }
 	.page footer p { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {

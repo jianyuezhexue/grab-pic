@@ -14,6 +14,7 @@ const homeLinks = [
 	["#search", "搜图方式"],
 	["#events", "适用场景"],
 	["#guide", "使用流程"],
+	["#contact", "商务合作"],
 ];
 
 export default function Navbar() {
@@ -65,7 +66,7 @@ export default function Navbar() {
 				</Link>
 
 				{home && (
-					<div className="hidden lg:flex gap-10 text-[15px] font-medium text-slate-600 dark:text-slate-300">
+					<div className="hidden lg:flex gap-6 xl:gap-10 text-[15px] font-medium text-slate-600 dark:text-slate-300">
 						{homeLinks.map(([href, label]) => (
 							<a key={href} href={href} className="py-2 hover:text-blue-600 dark:hover:text-blue-400">{label}</a>
 						))}

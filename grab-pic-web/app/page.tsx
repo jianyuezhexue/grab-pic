@@ -5,9 +5,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
-	ArrowRight, ArrowUp, Check, CircleHelp, Hash, Flag, GraduationCap,
-	Heart, PartyPopper, ScanFace, Shirt, Sparkles, Tickets, Users,
+	ArrowRight, ArrowUp, Check, CircleHelp, Copy, Hash, Flag, GraduationCap,
+	Heart, Mail, PartyPopper, Phone, ScanFace, Shirt, Sparkles, Tickets, Users,
 } from "lucide-react";
+import Toast from "tdesign-mobile-react/es/toast";
+import "tdesign-mobile-react/es/toast/style/index.css";
 import { watchUser } from "@/lib/auth";
 import BrandLogo from "@/components/BrandLogo";
 import styles from "./home.module.css";
@@ -76,6 +78,61 @@ function SearchPreview() {
 			</div>
 			<span className="sr-only" aria-live="polite">{methods.find(item => item.key === mode)?.description}</span>
 		</div>
+	);
+}
+
+const channels = [
+	{ label: "联系电话", value: "15848606970", icon: Phone, protocol: "tel" },
+	{ label: "合作邮箱", value: "490513975@qq.com", icon: Mail, protocol: "mailto" },
+];
+
+function BusinessContact() {
+	async function copyContact(label: string, value: string) {
+		try {
+			await navigator.clipboard.writeText(value);
+			Toast.success(`${label}已复制`);
+		} catch {
+			Toast.error("复制失败，请手动复制");
+		}
+	}
+
+	return (
+		<section id="contact" aria-labelledby="contact-title" className={`${styles.section} ${styles.contact}`}>
+			<div className={styles.wrap}>
+				<div className={styles.intro}>
+					<h2 id="contact-title">
+						商务合作
+						<svg aria-hidden="true" viewBox="0 0 144 64" fill="none">
+							<path d="M3 49C28 64 69 47 56 31S20 52 58 55Q80 57 96 32" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="5 6"/>
+							<path d="M88 21 139 4 122 49 108 33 101 43 100 30Z" fill="#2563ff" stroke="#2563ff" strokeWidth="4" strokeLinejoin="round"/>
+							<path d="M99 29 133 9 106 33 101 43Z" fill="#a6d3ff"/>
+							<path d="M72 8V20M66 14H78" stroke="#ffbb22" strokeWidth="4" strokeLinecap="round"/>
+						</svg>
+					</h2>
+					<p>需要为大型赛事或企业活动分发照片？<br />欢迎通过电话、邮件或微信洽谈合作。</p>
+				</div>
+				<div className={styles.contacts}>
+					<div className={styles.channels}>
+						{channels.map(({ label, value, icon: Icon, protocol }) => (
+							<div className={styles.channel} key={label}>
+								<Icon size={23} />
+								<div>
+									<p>{label}</p>
+									<a href={`${protocol}:${value}`}>{value}</a>
+								</div>
+								<button type="button" aria-label={`复制${label}`} onClick={() => copyContact(label, value)}>
+									<Copy size={15} />复制
+								</button>
+							</div>
+						))}
+					</div>
+					<figure>
+						<Image src="/home/business-wechat.png" alt={`${brandName}商务微信二维码`} width={974} height={974} unoptimized />
+						<figcaption>扫码添加商务微信</figcaption>
+					</figure>
+				</div>
+			</div>
+		</section>
 	);
 }
 
@@ -157,6 +214,8 @@ export default function Home() {
 					{action}
 				</div>
 			</section>
+
+			<BusinessContact />
 
 			<footer>
 				<div className={styles.wrap}>

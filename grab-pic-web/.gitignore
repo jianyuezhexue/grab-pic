@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Homepage event photography
+# Homepage assets
 !public/home/*.webp
+!public/home/business-wechat.png
