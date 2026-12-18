@@ -1,4 +1,5 @@
 "use client";
+import { brandName } from "@/lib/brand";
 import { SearchCrop, type CropHandle } from "@/components/SearchCrop";
 import { AlbumGarmentSearch, GarmentChoices, useGarmentPicker, type GarmentSeed, type GarmentMatch } from "@/components/AlbumGarmentSearch";
 
@@ -255,7 +256,7 @@ export default function GuestWelcomePage() {
 
 	const handleDownloadSingle = async (photo: Photo) => {
 		try {
-			await downloadImage(photo.viewUrl, `grabpic-${photo.id}.jpg`);
+			await downloadImage(photo.viewUrl, `${brandName}-${photo.id}.jpg`);
 		} catch (error) {
 			console.error("Single photo download failed:", error);
 			Toast.error("照片下载失败。");
@@ -280,7 +281,7 @@ export default function GuestWelcomePage() {
 			const fetchPromises = toDownload.map(async (photo, index) => {
 				const blob = await fetchImageAsBlob(photo.viewUrl);
 				const ext = blob.type.includes("png") ? "png" : "jpg";
-				zip.file(`grabpic-${index + 1}.${ext}`, blob);
+				zip.file(`${brandName}-${index + 1}.${ext}`, blob);
 			});
 			await Promise.all(fetchPromises);
 
@@ -288,7 +289,7 @@ export default function GuestWelcomePage() {
 			const url = URL.createObjectURL(zipBlob);
 			const link = document.createElement("a");
 			link.href = url;
-			link.download = `grabpic-photos.zip`;
+			link.download = `${brandName}-照片.zip`;
 			document.body.appendChild(link);
 			link.click();
 			document.body.removeChild(link);

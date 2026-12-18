@@ -1,19 +1,20 @@
+import { brandName } from "@/lib/brand";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
 	title: "查找我的照片",
 	description:
-		"拍一张自拍，在相册中找到有你的照片，还可以打包下载。",
+		"使用自拍找照片，或在已开启相关功能的相册中按衣服、号码布搜图，支持打包下载。",
 	openGraph: {
-		title: "查找我的照片 · GrabPic",
+		title: `查找我的照片 · ${brandName}`,
 		description:
-			"通过自拍找到活动中有你的照片。",
+			"通过自拍或相册已开启的衣服、号码布搜图找到活动照片。",
 	},
 	twitter: {
 		card: "summary_large_image",
-		title: "查找我的照片 · GrabPic",
+		title: `查找我的照片 · ${brandName}`,
 		description:
-			"通过自拍找到活动中有你的照片。",
+			"通过自拍或相册已开启的衣服、号码布搜图找到活动照片。",
 	},
 };
 

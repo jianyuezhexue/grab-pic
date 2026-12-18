@@ -1,15 +1,15 @@
+import { brandName, siteTitle, siteDescription } from "@/lib/brand";
 import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
-		name: "GrabPic · 活动相册与人脸搜图",
-		short_name: "GrabPic",
-		description:
-			"上传活动照片并分享链接，访客通过自拍即可找到自己的照片。",
+		name: siteTitle,
+		short_name: brandName,
+		description: siteDescription,
 		start_url: "/",
 		display: "standalone",
 		background_color: "#09090b",
-		theme_color: "#7c3aed",
+		theme_color: "#2563ff",
 		icons: [
 			{
 				src: "/icon",

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import GrabPicLogo from "@/components/GrabPicLogo";
+import BrandLogo from "@/components/BrandLogo";
 import { Home, ArrowLeft } from "lucide-react";
 
 export default function NotFound() {
@@ -42,7 +42,7 @@ export default function NotFound() {
 				</div>
 
 				<div className="pt-4">
-					<GrabPicLogo size="sm" className="justify-center opacity-40" />
+					<BrandLogo size="sm" className="justify-center opacity-40" />
 				</div>
 			</div>
 		</main>

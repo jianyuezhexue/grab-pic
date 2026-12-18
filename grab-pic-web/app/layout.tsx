@@ -1,3 +1,4 @@
+import { brandName, siteTitle, siteDescription } from "@/lib/brand";
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
@@ -10,11 +11,10 @@ const SITE_URL = "https://grabpic.buildingblock.top";
 export const metadata: Metadata = {
 	metadataBase: new URL(SITE_URL),
 	title: {
-		default: "GrabPic · 活动相册与人脸搜图",
-		template: "%s | GrabPic",
+		default: siteTitle,
+		template: `%s | ${brandName}`,
 	},
-	description:
-		"上传活动照片，分享相册链接。访客通过自拍即可找到自己的照片。照片默认受保护，也可设为公开。",
+	description: siteDescription,
 	keywords: [
 		"活动照片",
 		"照片分享",
@@ -23,22 +23,23 @@ export const metadata: Metadata = {
 		"自拍搜图",
 		"人脸识别",
 		"活动摄影",
-		"GrabPic",
+		"赛事活动",
+		"衣服搜图",
+		"号码布搜图",
+		brandName,
 	],
 	openGraph: {
-		title: "GrabPic · 活动相册与人脸搜图",
-		description:
-			"分享活动相册链接，让每位访客通过自拍找到自己的照片。",
+		title: siteTitle,
+		description: siteDescription,
 		type: "website",
-		siteName: "GrabPic",
+		siteName: brandName,
 		url: SITE_URL,
 		locale: "zh_CN",
 	},
 	twitter: {
 		card: "summary_large_image",
-		title: "GrabPic · 活动相册与人脸搜图",
-		description:
-			"分享活动相册链接，让每位访客通过自拍找到自己的照片。",
+		title: siteTitle,
+		description: siteDescription,
 		creator: "@grabpic",
 	},
 	robots: {
@@ -77,10 +78,9 @@ export default function RootLayout({
 						__html: JSON.stringify({
 							"@context": "https://schema.org",
 							"@type": "WebApplication",
-							name: "GrabPic",
+							name: brandName,
 							url: "https://grabpic.buildingblock.top",
-							description:
-								"使用人脸搜索分享活动照片。上传照片并分享链接，访客凭自拍即可找到自己的照片。照片可随时切换公开或受保护状态。",
+							description: siteDescription,
 							applicationCategory: "PhotographyApplication",
 							operatingSystem: "Web",
 							offers: {
@@ -89,7 +89,8 @@ export default function RootLayout({
 								priceCurrency: "USD",
 							},
 							featureList: [
-								"人脸匹配",
+								"上衣匹配",
+								"号码布搜图",
 								"自拍搜图",
 								"照片打包下载",
 								"公开与受保护照片",

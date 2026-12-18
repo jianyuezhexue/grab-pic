@@ -1,4 +1,5 @@
 "use client";
+import { brandName } from "@/lib/brand";
 import { useEffect, useRef, useState } from "react";
 import Toast from "tdesign-mobile-react/es/toast";
 import "tdesign-mobile-react/es/toast/style/index.css";
@@ -73,7 +74,7 @@ export default function Login() {
 
 	return (
 		<main className="mx-auto flex w-full max-w-2xl flex-col items-center px-4 pb-8 pt-8 sm:pt-12">
-			<h1 className="text-xl font-semibold">登录 GrabPic</h1>
+			<h1 className="text-xl font-semibold">登录{brandName}</h1>
 			{status === "loading" && <p role="status" className="mt-4 text-sm text-muted-foreground">正在加载登录表单…</p>}
 			{status === "verifying" && <p role="status" className="mt-4 text-sm text-muted-foreground">正在验证登录…</p>}
 			{url && (

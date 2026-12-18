@@ -1,4 +1,5 @@
 "use client";
+import { brandName } from "@/lib/brand";
 import styles from "./badges.module.css";
 import { useGarmentPicker } from "@/components/AlbumGarmentSearch";
 import { BibSettings, useBibEditor, type BibCounts } from "@/components/BibSettings";
@@ -185,7 +186,7 @@ export default function AlbumViewPage() {
 			const fetchPromises = photosToDownload.map(async (photo, index) => {
 				const blob = await fetchImageAsBlob(photo.viewUrl);
 				const ext = blob.type.includes("png") ? "png" : "jpg";
-				zip.file(`grabpic-${index + 1}.${ext}`, blob);
+				zip.file(`${brandName}-${index + 1}.${ext}`, blob);
 			});
 
 			await Promise.all(fetchPromises);
@@ -194,7 +195,7 @@ export default function AlbumViewPage() {
 			const url = URL.createObjectURL(zipBlob);
 			const link = document.createElement("a");
 			link.href = url;
-			link.download = `grabpic-album-${albumId}.zip`;
+			link.download = `${brandName}-相册-${albumId}.zip`;
 			document.body.appendChild(link);
 			link.click();
 			document.body.removeChild(link);
@@ -283,7 +284,7 @@ export default function AlbumViewPage() {
 	const handleDownload = async () => {
 		if (!selectedPhoto) return;
 		try {
-			await downloadImage(selectedPhoto.viewUrl, `grabpic-${selectedPhoto.id}.jpg`);
+			await downloadImage(selectedPhoto.viewUrl, `${brandName}-${selectedPhoto.id}.jpg`);
 		} catch (error) {
 			console.error("Single photo download failed:", error);
 			Toast.error("照片下载失败。");
